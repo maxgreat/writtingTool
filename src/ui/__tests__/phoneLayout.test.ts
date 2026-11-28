@@ -6,6 +6,7 @@ import type { Backend } from "../../core/backend";
 import { buildNameMatcher, buildProject, type Project } from "../../core/project";
 import { DEFAULT_SETTINGS } from "../../core/settings";
 import type { SaveState, useProject } from "../../core/useProject";
+import { LoadingScreen } from "../Screens";
 import { Workspace } from "../Workspace";
 
 const CHAPTER = "manuscript/01 Arrival.md";
@@ -221,6 +222,19 @@ describe("the phone layout", () => {
     expect(container.querySelector(".status-bar")).not.toBeNull();
   });
 
+  it("keeps the bars where they are while a press on the formatting bar takes focus from the text", async () => {
+    await render(withChapter);
+    await focusText();
+    await tell("shown");
+    // A menu's button takes focus as the finger goes down: the status bar mustn't push the button away before it lifts.
+    await act(async () => container.querySelector<HTMLElement>('.format-slot button[aria-label^="Paragraph style"]')!.focus());
+    expect(workspace().classList.contains("is-keyboard")).toBe(true);
+    expect(container.querySelector(".status-bar")).toBeNull();
+    // Focus anywhere else, as in the menu it opens, is leaving.
+    await act(async () => container.querySelector<HTMLElement>('header button[aria-label="Main menu"]')!.focus());
+    expect(workspace().classList.contains("is-keyboard")).toBe(false);
+  });
+
   it("undocks the bar when the caret leaves the text, even with the keyboard still shown", async () => {
     await render(withChapter);
     await focusText();
@@ -229,6 +243,132 @@ describe("the phone layout", () => {
     await act(async () => (document.activeElement as HTMLElement).blur());
     expect(workspace().classList.contains("is-keyboard")).toBe(false);
     expect(container.querySelector(".status-bar")).not.toBeNull();
+  });
+});
+
+describe("the bar, split on phones", () => {
+  const header = () => container.querySelector<HTMLElement>("header.bar-slot")!;
+  const bottom = () => container.querySelector<HTMLElement>(".format-slot");
+  const formatting = () => [...container.querySelectorAll<HTMLElement>('[role="group"][aria-label="Formatting"]')];
+  const popovers = () => [...document.querySelectorAll(".popover")].map((p) => p.getAttribute("aria-label"));
+  const mainMenuButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="Main menu"]')!;
+  const styleButton = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Paragraph style"]')!;
+
+  /** A press as a finger makes it: pointerdown first, which closes a menu it lands outside of, then the click. */
+  async function tap(el: HTMLElement) {
+    await act(async () => {
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }));
+      el.click();
+    });
+  }
+
+  it("keeps the main menu and the panel buttons at the top, and the formatting controls at the bottom", async () => {
+    await render(withChapter);
+    const top = header();
+    expect(mainMenuButton().closest("header")).toBe(top);
+    expect(top.querySelector('button[aria-controls="binder"]')?.getAttribute("aria-expanded")).toBe("false");
+    expect(top.querySelector('button[aria-controls="inspector"]')?.getAttribute("aria-expanded")).toBe("false");
+    expect(top.querySelector('[aria-label="Formatting"], button[aria-label="Bold"]')).toBeNull();
+
+    // One Formatting group, after the text and before the status bar, holding the formatting and nothing else.
+    expect(formatting()).toHaveLength(1);
+    const group = formatting()[0];
+    expect(group.closest(".format-slot")).toBe(bottom());
+    for (const label of ["Bold", "Italic", "Smaller text", "Larger text"]) {
+      expect(group.querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
+    }
+    expect(group.contains(styleButton())).toBe(true);
+    expect(group.querySelector('[role="radiogroup"][aria-label="Editing mode"]')).not.toBeNull();
+    expect(group.querySelector('button[aria-label="Main menu"], button[aria-controls="binder"], button[aria-controls="inspector"]')).toBeNull();
+
+    const main = container.querySelector(".workspace-main")!;
+    expect(workspace().firstElementChild).toBe(top);
+    expect(top.nextElementSibling).toBe(main);
+    expect(main.nextElementSibling).toBe(bottom());
+    expect(bottom()!.nextElementSibling).toBe(container.querySelector(".status-bar"));
+  });
+
+  it("leaves the top where it is while the keyboard is up, the formatting just above the keyboard", async () => {
+    await render(withChapter, { save: { status: "error", message: "Disk full." } });
+    await focusText();
+    await tell("shown");
+    expect(workspace().classList.contains("is-keyboard")).toBe(true);
+    expect(workspace().firstElementChild).toBe(header());
+    expect(header().contains(mainMenuButton())).toBe(true);
+    expect(bottom()!.contains(formatting()[0])).toBe(true);
+    // A save error still shows, below the formatting.
+    expect(bottom()!.nextElementSibling).toBe(container.querySelector(".status-bar"));
+  });
+
+  it("opens one menu at a time across the two parts", async () => {
+    await render(withChapter);
+    await tap(mainMenuButton());
+    expect(popovers()).toEqual(["Main menu"]);
+    await tap(styleButton());
+    expect(popovers()).toEqual(["Paragraph style"]);
+    expect(mainMenuButton().getAttribute("aria-expanded")).toBe("false");
+    expect(styleButton().getAttribute("aria-expanded")).toBe("true");
+    await tap(mainMenuButton());
+    expect(popovers()).toEqual(["Main menu"]);
+    expect(styleButton().getAttribute("aria-expanded")).toBe("false");
+    await tap(container.querySelector<HTMLElement>(".ProseMirror")!);
+    expect(popovers()).toEqual([]);
+  });
+
+  it("keeps the bar whole on desktop, in one row at the top", async () => {
+    await render(withChapter, { isPhone: false });
+    expect(bottom()).toBeNull();
+    expect(formatting()).toHaveLength(1);
+    const group = formatting()[0];
+    expect(group.closest("header")).toBe(header());
+    expect(group.contains(mainMenuButton())).toBe(true);
+    expect(group.querySelector('button[aria-label="Bold"]')).not.toBeNull();
+    expect(group.querySelector('button[aria-controls="binder"]')).not.toBeNull();
+    expect(group.querySelector('button[aria-controls="inspector"]')).not.toBeNull();
+  });
+
+  it("keeps the bar whole in focus mode, which hides it at the top, and holds it there while one of its menus is open", async () => {
+    await render(withChapter);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F11", code: "F11", bubbles: true }));
+    });
+    expect(workspace().classList.contains("is-focus")).toBe(true);
+    expect(bottom()).toBeNull();
+    expect(formatting()[0].closest("header")).toBe(header());
+    expect(formatting()[0].querySelector('button[aria-label^="Leave focus mode"]')).not.toBeNull();
+
+    // The pointer brings the bar in and opens a menu, then leaves: the bar stays while the menu is open.
+    const revealed = () => header().classList.contains("is-revealed");
+    await act(async () => {
+      container.querySelector(".reveal-zone")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    expect(revealed()).toBe(true);
+    await act(async () => {
+      header().dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    await tap(styleButton());
+    expect(popovers()).toEqual(["Paragraph style"]);
+    await act(async () => {
+      header().dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(revealed()).toBe(true);
+    // A press outside closes the menu, and the bar goes with it.
+    await tap(container.querySelector<HTMLElement>(".ProseMirror")!);
+    expect(popovers()).toEqual([]);
+    expect(revealed()).toBe(false);
+  });
+
+  it("has the same parts in the loading placeholder, so nothing moves when the project opens", async () => {
+    await act(async () => root.render(createElement(LoadingScreen, { settings: DEFAULT_SETTINGS, isPhone: true })));
+    expect(header().querySelectorAll(".skeleton--icon")).toHaveLength(3);
+    expect(header().querySelector(".skeleton--chip")).toBeNull();
+    expect(bottom()!.querySelectorAll(".skeleton--chip")).toHaveLength(3);
+    expect(container.querySelector(".workspace-main")!.nextElementSibling).toBe(bottom());
+    expect(bottom()!.nextElementSibling).toBe(container.querySelector(".status-bar"));
+
+    await act(async () => root.render(createElement(LoadingScreen, { settings: DEFAULT_SETTINGS, isPhone: false })));
+    expect(bottom()).toBeNull();
+    expect(header().querySelectorAll(".skeleton--chip")).toHaveLength(3);
   });
 });
 

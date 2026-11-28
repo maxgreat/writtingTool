@@ -25,7 +25,7 @@ import { CloseDialog } from "./CloseDialog";
 import { cx, errorMessage, focusLost, hasMod, isMac, shortcut } from "./dom";
 import { EditorPane } from "./EditorPane";
 import { ExportDialog, type ExportChoice, type ExportSource } from "./ExportDialog";
-import { FormatBar } from "./FormatBar";
+import { FormatBar, useBarMenus, type FormatBarProps } from "./FormatBar";
 import type { GrammarSource } from "./GrammarMenu";
 import { HOVER_QUERY, useMediaQuery } from "./hooks";
 import type { IgnoreSource } from "./IgnoreHere";
@@ -98,8 +98,17 @@ function sheetView(id: string, editing: boolean, occurrence: IgnoredName | undef
   return { kind: "sheet", id, ...(editing && { editing: true }), ...(occurrence && { occurrence }) };
 }
 
-/** Where focus must be for the on-screen keyboard to dock the formatting bar: the chapter text. */
+/** Where the on-screen keyboard is for: the chapter text. */
 const KEYBOARD_SCOPE = ".editor-pane";
+
+/**
+ * Where focus keeps the on-screen keyboard counted as up: the text, or the
+ * formatting bar sitting on the keyboard. A press on one of the bar's menus
+ * takes focus from the text before the finger lifts; were the keyboard
+ * counted as gone then, the status bar would come back under the bar and
+ * move the button from under the finger, and the press would miss.
+ */
+const KEYBOARD_UP_SCOPE = `${KEYBOARD_SCOPE}, .format-slot`;
 
 /**
  * The letter of a shortcut's key, whatever the case (Caps Lock). On a
@@ -329,13 +338,20 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
   useEdgeSwipe({ area: mainRef, enabled: isPhone && !focusMode, open: phonePanel, onSwipe });
 
   /**
+   * Phones split the bar: the main menu and the panel buttons stay at the
+   * top, the formatting controls go to the bottom, by the thumbs. Focus mode
+   * (F11, from a keyboard) keeps the whole bar, which it hides at the top.
+   */
+  const splitBar = isPhone && !focusMode;
+
+  /**
    * While the on-screen keyboard is up for the chapter, the formatting bar
-   * docks just above it and the status bar makes room, unless it has a save
+   * sits just above it and the status bar makes room, unless it has a save
    * error to show. Only the app's shell can say the keyboard is up (see the
    * hook): where nothing says so, as on desktop or in the browser preview,
    * the bars stay where they are, however the window is resized.
    */
-  const keyboardUp = useOnScreenKeyboard(isPhone && !focusMode, KEYBOARD_SCOPE);
+  const keyboardUp = useOnScreenKeyboard(splitBar, KEYBOARD_UP_SCOPE);
   // A save error, or the check after Save, shows even in focus mode: the writer asked, or must know.
   const statusShown = api.save.status === "error" || saveConfirmed || (!focusMode && !keyboardUp);
 
@@ -579,6 +595,8 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
     },
     [maybeHideBar],
   );
+  /** The bar's open menu: one at a time, in either part of the bar on phones. */
+  const barMenus = useBarMenus(onMenuOpenChange);
 
   const onBarBlur = (event: FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget as Node | null;
@@ -1395,6 +1413,31 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
     if (editorRef.current) command(editorRef.current);
   };
 
+  /** What the bar shows and does, whole or in its two parts on phones. */
+  const bar: FormatBarProps = {
+    menus: barMenus,
+    settings,
+    update,
+    format,
+    hasChapter: chapter !== null,
+    onBold: () => run((h) => h.toggleBold()),
+    onItalic: () => run((h) => h.toggleItalic()),
+    onBlockStyle: (style: BlockStyle) => run((h) => h.setBlockStyle(style)),
+    onSceneBreak: () => run((h) => h.insertSceneBreak()),
+    mode,
+    formattedUnavailable: plainOnly,
+    onModeChange: changeMode,
+    binderOpen: binderVisible,
+    inspectorOpen: inspectorVisible,
+    onToggleBinder: () => togglePanel("binder"),
+    onToggleInspector: () => togglePanel("inspector"),
+    focusMode,
+    onLeaveFocus: leaveFocus,
+    mainMenu,
+    mainMenuRef,
+    onRefocus: () => editorRef.current?.focus(),
+  };
+
   const empty = (
     <div className="editor-empty">
       <h2>{project.title} has no chapters yet</h2>
@@ -1436,29 +1479,7 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
         onFocus={() => focusMode && setBarRevealed(true)}
         onBlur={onBarBlur}
       >
-        <FormatBar
-          settings={settings}
-          update={update}
-          format={format}
-          hasChapter={chapter !== null}
-          onBold={() => run((h) => h.toggleBold())}
-          onItalic={() => run((h) => h.toggleItalic())}
-          onBlockStyle={(style: BlockStyle) => run((h) => h.setBlockStyle(style))}
-          onSceneBreak={() => run((h) => h.insertSceneBreak())}
-          mode={mode}
-          formattedUnavailable={plainOnly}
-          onModeChange={changeMode}
-          binderOpen={binderVisible}
-          inspectorOpen={inspectorVisible}
-          onToggleBinder={() => togglePanel("binder")}
-          onToggleInspector={() => togglePanel("inspector")}
-          focusMode={focusMode}
-          onLeaveFocus={leaveFocus}
-          mainMenu={mainMenu}
-          mainMenuRef={mainMenuRef}
-          onMenuOpenChange={onMenuOpenChange}
-          onRefocus={() => editorRef.current?.focus()}
-        />
+        <FormatBar {...bar} part={splitBar ? "top" : "whole"} />
       </header>
 
       <div ref={mainRef} className="workspace-main">
@@ -1612,6 +1633,12 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
           />
         )}
       </div>
+
+      {splitBar && (
+        <div className="format-slot">
+          <FormatBar {...bar} part="bottom" />
+        </div>
+      )}
 
       {statusShown && (
         <StatusBar

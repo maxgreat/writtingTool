@@ -1,5 +1,6 @@
 /*
  * The window layout: bar on top, binder | editor | inspector, status bar.
+ * Phones move the bar's formatting part to the bottom, above the status bar.
  * `.is-desktop` and `.is-phone` come from the PHONE_QUERY hook (700 px).
  */
 
@@ -17,7 +18,9 @@
   min-height: 0;
 }
 
-.bar-slot {
+/* The bar at the top; on phones its formatting part has a slot of its own, under the text. */
+.bar-slot,
+.format-slot {
   position: relative;
   z-index: var(--z-bar);
   flex: none;
@@ -277,25 +280,16 @@
 
 /*
  * Phones, while the on-screen keyboard is up for the chapter
- * (useOnScreenKeyboard.ts): the page ends just above the keyboard, the
- * formatting bar docks at its bottom, by the thumbs, and the status bar
- * makes room (Workspace keeps it for a save error). The workspace takes over
- * the safe-area padding the bars had at the top and the bottom.
+ * (useOnScreenKeyboard.ts): the page ends just above the keyboard, so the
+ * formatting bar, already at the bottom, sits on it, and the status bar
+ * makes room (Workspace keeps it for a save error, below the formatting).
+ * The main menu and the panel buttons stay at the top. The workspace takes
+ * over the safe-area padding the status bar had at the bottom.
  */
 .is-keyboard {
-  padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.is-keyboard .bar-slot {
-  order: 1;
-}
-
-.is-keyboard .format-bar {
-  padding-top: var(--space-2);
-}
-
 .is-keyboard .status-bar {
-  order: 2;
   padding-bottom: 0;
 }

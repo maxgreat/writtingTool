@@ -5,6 +5,9 @@ import { editorStyle, panelStyle } from "./layoutStyle";
 const ROWS = ["long", "medium", "long", "short", "medium"] as const;
 const PARAGRAPH = ["long", "long", "long", "medium"] as const;
 
+/** The formatting controls' placeholders. */
+const formatChips = [0, 1, 2].map((i) => <span key={i} className="skeleton skeleton--chip" />);
+
 /**
  * Shown while the project opens: the window's real layout, with placeholder
  * lines where the binder, text and inspector will be, so nothing jumps.
@@ -16,11 +19,20 @@ export function LoadingScreen({ settings, isPhone }: { settings: ViewSettings; i
         Opening the project…
       </p>
       <header className="bar-slot">
-        <div className="format-bar format-bar--skeleton" aria-hidden>
-          <span className="skeleton skeleton--chip" />
-          <span className="skeleton skeleton--chip" />
-          <span className="skeleton skeleton--chip" />
-        </div>
+        {isPhone ? (
+          // The bar's top part on phones: the main menu and the binder's button, the inspector's.
+          <div className="format-bar format-bar--top format-bar--skeleton" aria-hidden>
+            <span className="format-bar-end">
+              <span className="skeleton skeleton--icon" />
+              <span className="skeleton skeleton--icon" />
+            </span>
+            <span className="skeleton skeleton--icon" />
+          </div>
+        ) : (
+          <div className="format-bar format-bar--skeleton" aria-hidden>
+            {formatChips}
+          </div>
+        )}
       </header>
       <div className="workspace-main" aria-hidden>
         {!isPhone && (
@@ -56,6 +68,13 @@ export function LoadingScreen({ settings, isPhone }: { settings: ViewSettings; i
           </div>
         )}
       </div>
+      {isPhone && (
+        <div className="format-slot">
+          <div className="format-bar format-bar--bottom format-bar--skeleton" aria-hidden>
+            {formatChips}
+          </div>
+        </div>
+      )}
       <footer className="status-bar" aria-hidden>
         <span className="skeleton skeleton--chip" />
       </footer>

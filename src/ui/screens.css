@@ -6,6 +6,13 @@
   border-radius: var(--radius-md);
 }
 
+/* An icon button's place. */
+.skeleton--icon {
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: var(--radius-md);
+}
+
 .status-bar .skeleton--chip {
   height: var(--size-skeleton-line);
 }
