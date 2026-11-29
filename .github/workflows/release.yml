@@ -130,6 +130,19 @@ jobs:
           esac
           ls -l release
 
+      # Repackages the .deb as a Flatpak, in Flathub's container image, which
+      # has flatpak-builder and the GNOME runtime and SDK. Its GNOME version
+      # must be the runtime-version in packaging/linux/io.github.maxgreat.writingtool.yml.
+      # Done here rather than in a job of its own, which would wait for the
+      # slower macOS build.
+      - name: Make the Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --privileged -v "$PWD:/work" -w /work \
+            ghcr.io/flathub-infra/flatpak-github-actions:gnome-51 \
+            packaging/linux/build-flatpak.sh release/Writing-Tool-linux-amd64.deb release/Writing-Tool-linux-x86_64.flatpak
+          ls -l release
+
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.name }}
@@ -347,6 +360,7 @@ jobs:
             Writing-Tool-linux-x86_64.AppImage
             Writing-Tool-linux-amd64.deb
             Writing-Tool-linux-x86_64.rpm
+            Writing-Tool-linux-x86_64.flatpak
             Writing-Tool-windows-x64-setup.exe
             Writing-Tool-macos-universal.dmg
           )
@@ -390,7 +404,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Windows 10 and 11 | Writing-Tool-windows-x64-setup.exe |"
             echo "| macOS, Apple silicon and Intel | Writing-Tool-macos-universal.dmg |"
-            echo "| Linux | Writing-Tool-linux-x86_64.AppImage, or the .deb or .rpm package |"
+            echo "| Linux | Writing-Tool-linux-x86_64.AppImage, or the .deb, .rpm or .flatpak package |"
             if [ -f release/Writing-Tool-android-arm64.apk ]; then
               echo "| Android, 64-bit ARM | Writing-Tool-android-arm64.apk |"
             fi

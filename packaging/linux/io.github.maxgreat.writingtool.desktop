@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Writing Tool
+Comment=Write your novel in plain Markdown files
+Exec=writing-tool
+Icon=io.github.maxgreat.writingtool
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=novel;book;writing;manuscript;chapter;markdown;
+StartupWMClass=writing-tool

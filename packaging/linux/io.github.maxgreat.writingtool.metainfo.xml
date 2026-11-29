@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's listing on Linux (AppStream): GNOME Software and KDE Discover
+     show it when someone opens the .flatpak file. -->
+<component type="desktop-application">
+  <id>io.github.maxgreat.writingtool</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Writing Tool</name>
+  <summary>Write your novel in plain Markdown files</summary>
+  <developer id="io.github.maxgreat">
+    <name>Maxime Portaz</name>
+  </developer>
+
+  <description>
+    <p>
+      Writing Tool is a writing app for novels: a binder of parts and chapters, the chapter in the middle,
+      and an inspector with your character and place sheets. A project is an ordinary folder with one
+      Markdown file per chapter, so you can open it in any editor, back it up or keep it in Git.
+    </p>
+    <ul>
+      <li>Character and place names are highlighted as you type</li>
+      <li>Spelling is checked on your device in English, French and Spanish, and English grammar too</li>
+      <li>Find and replace across the whole book</li>
+      <li>Export to PDF, EPUB, Word and Markdown, with a preview of the real pages</li>
+      <li>Sync between your devices through your own Dropbox</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.maxgreat.writingtool.desktop</launchable>
+
+  <url type="homepage">https://maxgreat.github.io/writtingTool/</url>
+  <url type="bugtracker">https://github.com/maxgreat/writtingTool/issues</url>
+  <url type="vcs-browser">https://github.com/maxgreat/writtingTool</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://maxgreat.github.io/writtingTool/screenshots/desktop.png</image>
+      <caption>The binder, a chapter and the inspector</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://maxgreat.github.io/writtingTool/screenshots/desktop-sheet.png</image>
+      <caption>A character sheet in the inspector</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://maxgreat.github.io/writtingTool/screenshots/desktop-export.png</image>
+      <caption>Export, with the book's real pages</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://maxgreat.github.io/writtingTool/screenshots/desktop-dark.png</image>
+      <caption>The dark theme</caption>
+    </screenshot>
+  </screenshots>
+
+  <!-- Every build is 0.1.0 for now, like the version in tauri.conf.json. -->
+  <releases>
+    <release version="0.1.0" date="2026-11-29"/>
+  </releases>
+
+  <content_rating type="oars-1.1"/>
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+</component>

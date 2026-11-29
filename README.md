@@ -130,6 +130,7 @@ npm run screenshots               # retakes the pictures in docs/screenshots (ne
 | `Download/README.md` | The download page: the newest file for each system, with its install steps |
 | `docs/Writing App — Development Guide.md` | The design and the plan, in phases |
 | `.github/workflows/release.yml` | Builds the app for Linux, Windows, macOS and Android on each push to `main` and publishes a release. The links in `Download/`, under [Download](#download) and on the website depend on its file names. It also puts the Android App Bundle in Google Play's internal testing track, with `.github/scripts/play-upload.sh` |
+| `packaging/linux/` | The Linux desktop file and listing (AppStream), and the Flatpak: `build-flatpak.sh` repackages the release's `.deb` with the manifest, with no new compile. To try it: `packaging/linux/build-flatpak.sh <the .deb> out.flatpak`, then `flatpak install --user out.flatpak`. It needs `flatpak install --user flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51` first. Not for Flathub, which builds from source |
 
 ## What the app has, and what comes next
 

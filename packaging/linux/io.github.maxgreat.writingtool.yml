@@ -1,0 +1,56 @@
+# Packs the Linux build of the app into a Flatpak. Nothing is compiled here:
+# it takes the program out of the .deb that CI builds, and adds the desktop
+# file, the listing and the icons. build-flatpak.sh puts writing-tool.deb and
+# the icons next to a copy of this file, then makes the .flatpak file.
+id: io.github.maxgreat.writingtool
+runtime: org.gnome.Platform
+# The GNOME runtime has WebKitGTK 4.1, GTK 3 and libsoup 3, which the program
+# uses. Move to a newer one when this one stops getting updates.
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: writing-tool
+
+finish-args:
+  # The window.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Dropbox sync and the optional LanguageTool server. Dropbox's sign-in page
+  # also answers the app on a local address (127.0.0.1), which needs this.
+  - --share=network
+  # "Open folder…" opens project folders anywhere in the home folder, and
+  # exports are saved where the user chooses. The app's own projects stay in
+  # ~/.var/app/io.github.maxgreat.writingtool.
+  - --filesystem=home
+  # The Dropbox sign-in is kept in the system keyring (Secret Service).
+  - --talk-name=org.freedesktop.secrets
+
+modules:
+  - name: writing-tool
+    buildsystem: simple
+    sources:
+      - type: file
+        path: writing-tool.deb
+      - type: file
+        path: io.github.maxgreat.writingtool.desktop
+      - type: file
+        path: io.github.maxgreat.writingtool.metainfo.xml
+      - type: file
+        path: icon-32.png
+      - type: file
+        path: icon-128.png
+      - type: file
+        path: icon-256.png
+      - type: file
+        path: icon-512.png
+    build-commands:
+      - ar x writing-tool.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/writing-tool /app/bin/writing-tool
+      - install -Dm644 io.github.maxgreat.writingtool.desktop /app/share/applications/io.github.maxgreat.writingtool.desktop
+      - install -Dm644 io.github.maxgreat.writingtool.metainfo.xml /app/share/metainfo/io.github.maxgreat.writingtool.metainfo.xml
+      - |
+        for size in 32 128 256 512; do
+          install -Dm644 "icon-$size.png" "/app/share/icons/hicolor/${size}x${size}/apps/io.github.maxgreat.writingtool.png"
+        done
