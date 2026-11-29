@@ -16,7 +16,7 @@ Every push to `main` that changes the app builds it for each platform and publis
 | --- | --- |
 | Windows 10 and 11 | [Writing-Tool-windows-x64-setup.exe](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-windows-x64-setup.exe) |
 | macOS, Apple silicon and Intel | [Writing-Tool-macos-universal.dmg](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-macos-universal.dmg) |
-| Linux | [AppImage](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.AppImage), [.deb](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-amd64.deb) (Debian, Ubuntu) or [.rpm](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.rpm) (Fedora, openSUSE) |
+| Linux | [AppImage](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.AppImage), [.deb](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-amd64.deb) (Debian, Ubuntu), [.rpm](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.rpm) (Fedora, openSUSE) or [Flatpak](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.flatpak) (any distribution with Flatpak) |
 | Android, 64-bit ARM phones | [Writing-Tool-android-arm64.apk](https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-android-arm64.apk) |
 
 The apps are not code-signed yet, so Windows and macOS warn before the first launch. [Download](Download/) says what to choose.
@@ -97,7 +97,7 @@ npm run dev            # the interface alone in a browser, on a sample project k
 
 Dropbox sign-in uses the app's key, which is built in (`APP_KEY` in `src-tauri/src/dropbox/mod.rs`; with PKCE it isn't a secret). To build against another Dropbox app (registered at [dropbox.com/developers](https://www.dropbox.com/developers/apps) with App folder access, PKCE allowed, and the return addresses listed in `src-tauri/src/dropbox/oauth.rs`), set its key in `WRITING_TOOL_DROPBOX_APP_KEY` when building, as in `WRITING_TOOL_DROPBOX_APP_KEY=<key> npm run tauri dev`. Set it empty for a build with no Dropbox section, which works on this device only.
 
-On first launch the app installs a sample project in its data folder (`~/.local/share/io.github.maxgreat.writingtool/projects/MyNovel` on Linux) and opens it. The project title at the top of the binder opens the Projects view: the projects on this device, a new project (created in that same folder), and on desktop "Open folder…", which opens any folder that holds a `project.json` or a `manuscript/` folder.
+On first launch the app installs a sample project in its data folder (`~/.local/share/io.github.maxgreat.writingtool/projects/MyNovel` on Linux; `~/.var/app/io.github.maxgreat.writingtool/data/io.github.maxgreat.writingtool/projects/MyNovel` in the Flatpak) and opens it. The project title at the top of the binder opens the Projects view: the projects on this device, a new project (created in that same folder), and on desktop "Open folder…", which opens any folder that holds a `project.json` or a `manuscript/` folder.
 
 ## Test it
 

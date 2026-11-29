@@ -636,6 +636,11 @@ a.brand:hover {
   overflow-wrap: anywhere;
 }
 
+/* A note after a command sits as close to it as the line before it does. */
+.cmd + p {
+  margin-top: var(--space-1-5);
+}
+
 /* Privacy policy (privacy.html) ---------------------------------------- */
 
 /* One readable column, headed like the home page; the text is in full contrast because it is the content. */

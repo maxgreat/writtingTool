@@ -286,7 +286,7 @@
             <ul class="files">
               <li>
                 <a class="file" href="https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.AppImage"
-                   data-primary="linux" data-system="Linux" data-detail="AppImage for x86_64, also as .deb and .rpm">AppImage</a>
+                   data-primary="linux" data-system="Linux" data-detail="AppImage for x86_64, also as .deb, .rpm and Flatpak">AppImage</a>
                 <span class="muted">x86_64, most distributions</span>
               </li>
               <li>
@@ -296,6 +296,10 @@
               <li>
                 <a class="file" href="https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.rpm">.rpm package</a>
                 <span class="muted">Fedora, openSUSE</span>
+              </li>
+              <li>
+                <a class="file" href="https://github.com/maxgreat/writtingTool/releases/latest/download/Writing-Tool-linux-x86_64.flatpak">Flatpak</a>
+                <span class="muted">Any distribution with Flatpak</span>
               </li>
             </ul>
             <div class="steps">
@@ -311,7 +315,12 @@
                 <p>.rpm package:</p>
                 <pre class="cmd"><code>sudo dnf install ./Writing-Tool-linux-x86_64.rpm</code></pre>
               </div>
-              <p>It needs WebKitGTK 4.1, which most current distributions have.</p>
+              <div>
+                <p>Flatpak: open it with your software centre, or run:</p>
+                <pre class="cmd"><code>flatpak install --user Writing-Tool-linux-x86_64.flatpak</code></pre>
+                <p>The first time, Flatpak also downloads the GNOME runtime from Flathub. To update, install the newer file the same way.</p>
+              </div>
+              <p>The AppImage and the packages need WebKitGTK 4.1, which most current distributions have; the Flatpak brings its own.</p>
             </div>
           </section>
 
