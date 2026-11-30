@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect } from "react";
 import { useViewSettings } from "./core/settings";
 import { useProject } from "./core/useProject";
 import { BACK_AGAIN, BackStack, type Leave } from "./ui/BackStack";
-import { PHONE_QUERY, useMediaQuery } from "./ui/hooks";
+import { DARK_QUERY, PHONE_QUERY, useMediaQuery } from "./ui/hooks";
 import { ErrorScreen, LoadingScreen } from "./ui/Screens";
 import { Workspace } from "./ui/Workspace";
 
@@ -25,6 +25,12 @@ export default function App() {
       console.error("Cannot set the window's theme", error);
     });
   }, [theme, backend]);
+  // Android: the system's bars, drawn over the page's, with icons that show on it.
+  const systemDark = useMediaQuery(DARK_QUERY);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
+  useEffect(() => {
+    backend?.setSystemBarsDark?.(dark);
+  }, [dark, backend]);
 
   // Back while no project is open (it is opening, or couldn't be opened): the
   // app closes, after the same check as anywhere. The workspace has its own.

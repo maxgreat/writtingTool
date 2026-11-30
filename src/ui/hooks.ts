@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useSyncExternalStore, type RefObject } from
 export const PHONE_QUERY = "(max-width: 699.98px)";
 /** Devices with a real hover: the only ones that get hover cards. */
 export const HOVER_QUERY = "(hover: hover) and (pointer: fine)";
+/** A dark system theme, which the page shows unless Light is chosen in Settings (tokens.css). */
+export const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(

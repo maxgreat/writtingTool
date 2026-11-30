@@ -240,6 +240,13 @@ export interface Backend {
    */
   setWindowTheme?(theme: "light" | "dark" | null): Promise<void>;
   /**
+   * Android only: whether the page shows its dark theme. The system's status
+   * and navigation bars are drawn over the page's top and bottom bars, so
+   * their icons and buttons turn light on a dark page and dark on a light
+   * one. Absent elsewhere.
+   */
+  setSystemBarsDark?(dark: boolean): void;
+  /**
    * Runs before the window closes, so pending saves can finish. The window
    * stays open if the handler resolves to false. Resolves to an unsubscribe.
    */
@@ -442,8 +449,32 @@ export async function loadBackend(): Promise<Backend> {
     // Phones have a Back button instead, which asks to close the app from its main screen.
     const onBackButton = desktop ? undefined : appBackend.onBackButton;
     const exitApp = desktop ? undefined : appBackend.exitApp;
+    // Set up by the Android app's MainActivity.kt. Only the bars' icons depend on it, so a missing
+    // or failing method is logged, never thrown into the page.
+    const systemBars = (globalThis as { androidSystemBars?: { setDark?: unknown } }).androidSystemBars;
+    const setDark = systemBars?.setDark;
+    const setSystemBarsDark =
+      typeof setDark === "function"
+        ? (dark: boolean) => {
+            try {
+              setDark.call(systemBars, dark);
+            } catch (error) {
+              console.error("Cannot set the system bars' colors", error);
+            }
+          }
+        : undefined;
     const dropbox = info.dropbox ? dropboxBackend : undefined;
-    return { ...appBackend, canOpenFolders: desktop, dropbox, popupTextMenu, closeWindow, setWindowTheme, onBackButton, exitApp };
+    return {
+      ...appBackend,
+      canOpenFolders: desktop,
+      dropbox,
+      popupTextMenu,
+      closeWindow,
+      setWindowTheme,
+      setSystemBarsDark,
+      onBackButton,
+      exitApp,
+    };
   }
   const { browserBackend } = await import("./browserBackend");
   return browserBackend;

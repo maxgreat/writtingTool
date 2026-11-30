@@ -12,6 +12,14 @@
 #   public *;
 #}
 
+# window.androidSystemBars (MainActivity.kt): the page calls setDark by
+# name, which R8 can't see, and the WebView only offers methods that still
+# carry @JavascriptInterface, so keep both the method and its annotation.
+-keepattributes RuntimeVisibleAnnotations
+-keepclassmembers class io.github.maxgreat.writingtool.MainActivity$SystemBars {
+   @android.webkit.JavascriptInterface public <methods>;
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
