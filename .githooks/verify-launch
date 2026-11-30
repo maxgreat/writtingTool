@@ -7,6 +7,8 @@
 # pre-push runs this on each pushed branch after the critic check. It builds a
 # clean copy of the commit, so uncommitted and untracked files don't count.
 # It needs npm, cargo and a desktop session; the window shows for a moment.
+# When the commit is main's tip, it also leaves the build at the top of the
+# repository and installs it as a Flatpak (see the end).
 set -u
 limit=60   # seconds the app gets to show a chapter
 
@@ -76,12 +78,40 @@ if [ "$status" -ne 0 ] || ! grep -q '^launch check: ' "$work/run.log"; then
 fi
 echo "verify-launch: the app starts and shows a chapter (${waited}s)"
 
+# main's tip is also packed as a Flatpak, the way the release packs it (the
+# commit's own packaging/linux/build-flatpak.sh, from a .deb of this build),
+# and installed for this user in place of the one before, so the app in the
+# desktop's menu is the newest pushed one. Its projects and settings stay.
+# It needs flatpak, flatpak-builder or the org.flatpak.Builder Flatpak, and
+# the GNOME runtime and SDK the manifest names.
+install_flatpak() {
+  script="$work/src/packaging/linux/build-flatpak.sh"
+  [ -f "$script" ] || { echo "verify-launch: this commit has no $script" >&2; return 1; }
+  command -v flatpak >/dev/null 2>&1 || { echo "verify-launch: flatpak is not installed" >&2; return 1; }
+  rm -rf "$target/release/bundle/deb"
+  (cd "$work/src" && CARGO_TARGET_DIR="$target" npm run tauri bundle -- --bundles deb) >"$work/bundle.log" 2>&1 \
+    || { tail -n 20 "$work/bundle.log" >&2; echo "verify-launch: couldn't make the .deb" >&2; return 1; }
+  set -- "$target"/release/bundle/deb/*.deb
+  [ $# -eq 1 ] && [ -f "$1" ] || { echo "verify-launch: expected one .deb in $target/release/bundle/deb" >&2; return 1; }
+  sh "$script" "$1" "$work/writing-tool.flatpak" >"$work/flatpak.log" 2>&1 \
+    || { tail -n 20 "$work/flatpak.log" >&2; echo "verify-launch: couldn't make the Flatpak" >&2; return 1; }
+  flatpak install --user --reinstall --noninteractive -y "$work/writing-tool.flatpak" >"$work/install-flatpak.log" 2>&1 \
+    || { tail -n 20 "$work/install-flatpak.log" >&2; echo "verify-launch: couldn't install the Flatpak" >&2; return 1; }
+}
+
 # A build of main's tip is kept at the top of the repository as "Writing
 # Tool" (ignored by git), to open with a double-click. It goes through a
 # temporary name and a rename, which works even while the old one is open.
+# Neither this nor the Flatpak fails the check.
 if [ "$commit" = "$(git rev-parse --verify --quiet main)" ]; then
   cp "$target/release/writing-tool" "$root/.Writing Tool.part" \
     && mv -f "$root/.Writing Tool.part" "$root/Writing Tool" \
     && echo "verify-launch: double-click \"Writing Tool\" at the top of the repository to open this build" \
     || echo "verify-launch: couldn't copy the build to \"Writing Tool\" (the check still passed)" >&2
+  echo "verify-launch: making and installing the Flatpak"
+  if install_flatpak; then
+    echo "verify-launch: installed the Flatpak of this build (io.github.maxgreat.writingtool, for this user)"
+  else
+    echo "verify-launch: FLATPAK NOT INSTALLED: the one installed before stays (the check still passed)" >&2
+  fi
 fi
