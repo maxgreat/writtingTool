@@ -53,7 +53,7 @@ These are refreshed with every push, so they always show the app as it is on `ma
 
 | A new character | A group's menu |
 | --- | --- |
-| ![The binder's Characters group, with a + at the end of its row for a new character. Pressed, it asks for the name in place: Mira Holt is typed at the top of the group, above Elena Voss and the Ferrymen of the Sel, with Arno Kell inside. Enter makes the sheet and opens its form in the inspector](docs/screenshots/desktop-sheet-new.png) | ![The binder's Characters group after a right-click on the Ferrymen of the Sel, a group with Arno Kell inside: its row is highlighted with its More button showing, and a small menu at the pointer offers Edit, which opens its form in the inspector, and New character in Ferrymen of the Sel, which asks for the name under it; then, after a gap, Move to Trash, leaving its 1 character, as the sheets inside a group stay when it goes. Long-press on touch and the More button open the same menu. The Trash at the bottom of the binder can put it back](docs/screenshots/desktop-sheet-menu.png) |
+| ![The binder's Characters group after New character, from the menu of the + at the end of its row: the name is asked for in place, and Mira Holt is typed at the top of the group, above Elena Voss and the Ferrymen of the Sel, a group shown as an open folder with Arno Kell inside. Enter makes the sheet and opens its form in the inspector](docs/screenshots/desktop-sheet-new.png) | ![The binder's Characters group after a right-click on the Ferrymen of the Sel, a group with Arno Kell inside: its row is highlighted with its More button showing, and a small menu at the pointer offers Edit, which opens its form in the inspector, and New character in Ferrymen of the Sel, which asks for the name under it; then, after a gap, Move to Trash, leaving its 1 character, as the sheets inside a group stay when it goes. Long-press on touch and the More button open the same menu. The Trash at the bottom of the binder can put it back](docs/screenshots/desktop-sheet-menu.png) |
 
 | A character's sheet | Editing it |
 | --- | --- |
@@ -66,6 +66,10 @@ These are refreshed with every push, so they always show the app as it is on `ma
 | A place inside another |
 | --- |
 | ![The binder after New place in Lowmere, from Lowmere's menu: Fish Market is typed under Lowmere, one level in, above the Harbor Inn. Enter makes the sheet, with in: Lowmere in its file, and opens its form](docs/screenshots/desktop-sheet-new-inside.png) |
+
+| A character or a group | Dragging a character into a group |
+| --- | --- |
+| ![The binder's Characters row after a press on the + at its end: a small menu offers New character and New group, each of which asks for the name in place. A group is a sheet made to hold others, an army or a troupe, and shows as a folder even while empty, like the Ferrymen of the Sel below, with Arno Kell inside](docs/screenshots/desktop-sheet-add-menu.png) | ![Elena Voss dragged with the mouse onto the Ferrymen of the Sel, the button still held: the group's row is outlined in the accent colour as where she would go, and her own row stays behind, faded. Letting go puts her inside it; dropped on the Characters row, a sheet goes back to the top, and Escape cancels. On touch, Part of in a sheet's form does the same](docs/screenshots/desktop-sheet-drag.png) |
 
 | Opened from a name in the text | A possible name in the text |
 | --- | --- |
