@@ -8,9 +8,9 @@ import { buildProject, type ProjectSnapshot } from "./project";
  * serves the bundled sample project from memory; edits last until the page
  * reloads and never reach the disk.
  */
-const PREFIX = "../../sample-project/MyNovel/";
+const PREFIX = "../../sample-project/Example project/";
 
-const sources = import.meta.glob<string>("../../sample-project/MyNovel/**/*.{md,json,txt}", {
+const sources = import.meta.glob<string>("../../sample-project/Example project/**/*.{md,json,txt}", {
   query: "?raw",
   import: "default",
   eager: true,
@@ -52,7 +52,7 @@ function checkChapter(root: string, chapter: string): string {
   checkRoot(root);
   const text = tree.files.get(chapter);
   if (!chapter.startsWith("manuscript/") || text === undefined) {
-    throw new Error(`${chapter} is not a chapter of the sample project.`);
+    throw new Error(`${chapter} is not a chapter of the example project.`);
   }
   return text;
 }
@@ -116,7 +116,7 @@ const devServer: Pick<Backend, "checkWords" | "suggestWords" | "checkGrammar" | 
 function snapshot(): ProjectSnapshot {
   return {
     root: ROOT,
-    folderName: "MyNovel",
+    folderName: "Example project",
     projectJson: tree.files.get("project.json") ?? null,
     dictionary: tree.files.get(DICTIONARY) ?? null,
     files: [...tree.files]
@@ -134,7 +134,7 @@ export const browserBackend: Backend = {
   canCreateProjects: false,
   openSampleProject: async () => snapshot(),
   openProject: async () => {
-    throw new Error("The browser preview can only open the sample project.");
+    throw new Error("The browser preview can only open the example project.");
   },
   pickProjectFolder: async () => null,
   async listProjects() {
@@ -142,12 +142,12 @@ export const browserBackend: Backend = {
     return [{ path: ROOT, title, inAppFolder: true }];
   },
   createProject: async () => {
-    throw new Error("The browser preview can only open the sample project.");
+    throw new Error("The browser preview can only open the example project.");
   },
   async writeFile(root, path, text) {
     checkRoot(root);
     const current = tree.files.get(path);
-    if (current === undefined && path !== DICTIONARY) throw new Error(`${path} is not part of the sample project.`);
+    if (current === undefined && path !== DICTIONARY) throw new Error(`${path} is not part of the example project.`);
     if (path.startsWith("manuscript/") && current !== undefined && current !== text) keepVersion(path, current, false);
     tree.files.set(path, text);
     return null;

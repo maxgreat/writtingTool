@@ -529,7 +529,7 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
         let fallbackFor: string | undefined;
         if (last) {
           snapshot = await target.openProject(last).catch((error: unknown) => {
-            fallbackFor = `Could not reopen your project, so the sample project is open instead. ${message(error)}`;
+            fallbackFor = `Could not reopen your project, so the example project is open instead. ${message(error)}`;
             return null;
           });
         }

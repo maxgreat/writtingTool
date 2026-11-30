@@ -165,7 +165,7 @@ mod tests {
         fs::create_dir(dir.path().join("Not a project")).unwrap();
         let listed = list(dir.path(), &[]).unwrap();
         let titles: Vec<_> = listed.iter().map(|p| p.title.as_str()).collect();
-        assert_eq!(titles, ["Night Ferry", "Night Ferry", "The Ferryman’s Debt"]);
+        assert_eq!(titles, ["Example project", "Night Ferry", "Night Ferry"]);
         assert!(listed.iter().all(|p| p.in_app_folder));
         assert!(fs::read_dir(dir.path()).unwrap().all(|e| !is_hidden(&e.unwrap().file_name())));
     }

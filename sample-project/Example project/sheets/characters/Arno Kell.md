@@ -5,6 +5,7 @@ aliases:
   - Kell
   - text: the ferryman
     ignoreCase: true
+in: Ferrymen of the Sel
 role: Ferryman
 age: 61
 ---

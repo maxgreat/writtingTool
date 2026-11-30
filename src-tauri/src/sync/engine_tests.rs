@@ -10,8 +10,8 @@ use crate::sync::memory::Memory;
 
 const ACCOUNT: &str = "dbid:ada";
 const ROOT: &str = "/MyNovel";
-const ARRIVAL: &str = "manuscript/Part 1 - Arrival/01 The arrival.md";
-const FERRYMAN: &str = "manuscript/Part 1 - Arrival/02 The ferryman.md";
+const ARRIVAL: &str = "manuscript/Part 1 - Arrival/02 The arrival.md";
+const FERRYMAN: &str = "manuscript/Part 1 - Arrival/03 The ferryman.md";
 
 struct Device {
     _dir: tempfile::TempDir,
@@ -157,8 +157,8 @@ fn carries_binder_moves_and_the_edits_made_meanwhile() {
     let arrival_id = cloud.id(&remote(ARRIVAL)).unwrap();
 
     // Two chapters swap places: their file names swap, at once.
-    let swapped_arrival = "manuscript/Part 1 - Arrival/02 The arrival.md";
-    let swapped_ferryman = "manuscript/Part 1 - Arrival/01 The ferryman.md";
+    let swapped_arrival = "manuscript/Part 1 - Arrival/03 The arrival.md";
+    let swapped_ferryman = "manuscript/Part 1 - Arrival/02 The ferryman.md";
     a.binder_moves(&[(ARRIVAL, swapped_arrival), (FERRYMAN, swapped_ferryman)]);
     // Meanwhile, the other device edits the arrival where it was.
     let edited = b.read(ARRIVAL).unwrap().replace("Morning came grey over the river.", "Morning came, grey.");
@@ -270,7 +270,7 @@ fn keeps_a_replaced_file_edited_here_and_sends_it_under_a_new_name() {
     cloud.move_to(&remote(ARRIVAL), &remote(FERRYMAN)).unwrap();
 
     a.sync(&cloud);
-    let aside = "manuscript/Part 1 - Arrival/02 The ferryman 2.md";
+    let aside = "manuscript/Part 1 - Arrival/03 The ferryman 2.md";
     assert_eq!(a.read(aside).as_deref(), Some("# The ferryman\n\nEdited here.\n"));
     assert_eq!(cloud.text(&remote(aside)).as_deref(), Some("# The ferryman\n\nEdited here.\n"));
     assert!(a.read(FERRYMAN).unwrap().starts_with("# The arrival"));
@@ -285,10 +285,10 @@ fn moves_a_part_with_its_chapters() {
     let b = Device::second(&cloud);
     a.binder_moves(&[("manuscript/Part 1 - Arrival", "trash/Part 1 - Arrival")]);
     a.sync(&cloud);
-    assert!(cloud.text(&remote("trash/Part 1 - Arrival/01 The arrival.md")).is_some());
+    assert!(cloud.text(&remote("trash/Part 1 - Arrival/02 The arrival.md")).is_some());
 
     b.sync(&cloud);
-    assert!(b.read("trash/Part 1 - Arrival/01 The arrival.md").is_some());
+    assert!(b.read("trash/Part 1 - Arrival/02 The arrival.md").is_some());
     assert!(!b.root.join("manuscript/Part 1 - Arrival").exists(), "the emptied part folder goes");
     assert_eq!(a.files(), b.files());
     // And nothing comes back on the next round.
@@ -309,7 +309,7 @@ fn deletes_what_was_deleted_in_the_cloud_unless_it_changed_here() {
     assert_eq!(a.read(ARRIVAL), None);
     assert!(outcome.changed.iter().any(|c| c.path == ARRIVAL && c.after.is_none()));
     assert_eq!(a.read(FERRYMAN).as_deref(), Some("# The ferryman\n\nEdited here.\n"));
-    assert!(outcome.problems.iter().any(|p| p.contains("02 The ferryman.md was deleted in Dropbox")));
+    assert!(outcome.problems.iter().any(|p| p.contains("03 The ferryman.md was deleted in Dropbox")));
     assert_eq!(cloud.text(&remote(FERRYMAN)).as_deref(), Some("# The ferryman\n\nEdited here.\n"));
 }
 

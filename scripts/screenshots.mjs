@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Takes the screenshots in docs/screenshots: the interface on the sample
+// Takes the screenshots in docs/screenshots: the interface on the example
 // project, at desktop and phone sizes, in a headless Chromium-based browser.
 //   npm run screenshots
 // The browser is the first of chromium, google-chrome, brave or
@@ -109,11 +109,44 @@ const SCENES = [
     },
   },
   {
+    name: "desktop-sheet-group",
+    ...DESKTOP,
+    colorScheme: "light",
+    setup: async (page) => {
+      // Merrow Vale, a region: the places inside it, each a link to its sheet, under its fields.
+      await openSheet(page, "Places", "Merrow Vale");
+      await page.locator('.inspector section[aria-label="Places in Merrow Vale"]').waitFor();
+    },
+  },
+  {
+    name: "desktop-sheet-part-of",
+    ...DESKTOP,
+    colorScheme: "light",
+    setup: async (page) => {
+      // Lowmere's form, from Edit: Part of, under Also called, says it is in Merrow Vale.
+      await openSheet(page, "Places", "Lowmere");
+      await page.locator(".inspector").getByRole("button", { name: "Edit", exact: true }).click();
+      await page.locator(".inspector .sheet-form").waitFor();
+    },
+  },
+  {
+    name: "desktop-sheet-new-inside",
+    ...DESKTOP,
+    colorScheme: "light",
+    setup: async (page) => {
+      // New place in Lowmere, from its menu in the binder: the name is typed under it, one level in.
+      await sheetRow(page, "Lowmere").first().click({ button: "right", position: { x: 96, y: 14 } });
+      await page.getByRole("menuitem", { name: "New place in Lowmere" }).click();
+      await page.keyboard.type("Fish Market");
+    },
+  },
+  {
     name: "desktop-ignore-here",
     ...DESKTOP,
     colorScheme: "light",
     setup: async (page) => {
-      // Elena clicked in the text: her sheet, with the sentence she was clicked in and Ignore here.
+      // Elena clicked in the text of The arrival: her sheet, with the sentence she was clicked in and Ignore here.
+      await openChapter(page, "The arrival");
       await page.locator(".ProseMirror .name-mark", { hasText: "Elena" }).first().click();
       await page.locator('.inspector section[aria-label="Opened from the text"]').waitFor();
     },
@@ -124,7 +157,7 @@ const SCENES = [
     colorScheme: "light",
     setup: async (page) => {
       // Upstream, where Mara is found three times with no sheet: This chapter offers her as a possible name.
-      await chapterRow(page, "Upstream").locator(".binder-row--chapter").click();
+      await openChapter(page, "Upstream");
       const section = page.locator('.inspector section[aria-label="Possible names"]');
       await section.waitFor();
       await section.scrollIntoViewIfNeeded();
@@ -136,7 +169,7 @@ const SCENES = [
     colorScheme: "light",
     setup: async (page) => {
       // Upstream, where each Mara has the dotted mark of a possible name: a click on the first opens its menu.
-      await chapterRow(page, "Upstream").locator(".binder-row--chapter").click();
+      await openChapter(page, "Upstream");
       await page.locator('.ProseMirror .possible-name[data-word="Mara"]').first().click();
       await page.getByRole("menu", { name: "Possible name: Mara" }).waitFor();
     },
@@ -148,6 +181,7 @@ const SCENES = [
     setup: async (page) => {
       // The arrival: "river" is an ordinary word, so it is never offered as a possible name. A right-click on it
       // offers to add it by hand; the browser preview has no native menu, so the page shows its own.
+      await openChapter(page, "The arrival");
       await rightClickWord(page, "river");
       await page.getByRole("menu", { name: "Add as name: river" }).waitFor();
     },
@@ -157,8 +191,9 @@ const SCENES = [
     ...DESKTOP,
     colorScheme: "light",
     setup: async (page) => {
-      // The sample book has no misspellings, so a sentence with two is typed at the end of a paragraph of The
+      // The example book has no misspellings, so a sentence with two is typed at the end of a paragraph of The
       // arrival. Once typing stops they get the wavy mark, and a right-click on "skif" opens its corrections.
+      await openChapter(page, "The arrival");
       await page.locator(".ProseMirror p", { hasText: "Morning came grey over the river." }).click();
       await page.keyboard.press("End");
       await page.keyboard.type(" The ferryman’s skif was moored at the jety.");
@@ -175,6 +210,7 @@ const SCENES = [
       // A sentence with a grammar problem, typed at the end of a paragraph of The arrival. Once typing stops the
       // dev server checks it (building its copy of the core the first time, hence the long wait), the problem gets
       // the blue wavy mark, and a right-click on it opens what is wrong, its fixes and Ignore.
+      await openChapter(page, "The arrival");
       await page.locator(".ProseMirror p", { hasText: "Morning came grey over the river." }).click();
       await page.keyboard.press("End");
       await page.keyboard.type(" She have a skiff by the jetty.");
@@ -200,9 +236,10 @@ const SCENES = [
     ...DESKTOP,
     colorScheme: "light",
     setup: async (page) => {
-      // Elena Voss right-clicked in the binder's Characters group: her menu, with Edit and Move to Trash.
-      await sheetRow(page, "Elena Voss").click({ button: "right", position: { x: 96, y: 14 } });
-      await page.getByRole("menu", { name: "Elena Voss" }).waitFor();
+      // Ferrymen of the Sel, a group, right-clicked in the binder's Characters group: its menu, with Edit, New
+      // character in it, and Move to Trash, which says the character inside stays.
+      await sheetRow(page, "Ferrymen of the Sel").click({ button: "right", position: { x: 96, y: 14 } });
+      await page.getByRole("menu", { name: "Ferrymen of the Sel" }).waitFor();
     },
   },
   {
@@ -360,6 +397,12 @@ function chapterRow(page, title) {
   return page.locator(".binder-item").filter({ has: page.locator(".binder-row-title", { hasText: title }) });
 }
 
+/** Opens a chapter from its row in the binder, and waits for its title at the top of the text. */
+async function openChapter(page, title) {
+  await chapterRow(page, title).locator(".binder-row--chapter").click();
+  await page.locator(".ProseMirror h1", { hasText: title }).waitFor();
+}
+
 /** A sheet's row in the binder, by its name. */
 function sheetRow(page, name) {
   return page.locator("[data-sheet-row]").filter({ has: page.locator(".binder-row-title", { hasText: name }) });
@@ -390,14 +433,18 @@ async function rightClickWord(page, word) {
   await page.mouse.click(point.x, point.y, { button: "right" });
 }
 
-/** Elena Voss's sheet in the inspector, from its Characters list. */
-async function openElena(page) {
-  await inspectorTab(page, "Characters").click();
+/** A sheet in the inspector, from its type's list. */
+async function openSheet(page, type, name) {
+  await inspectorTab(page, type).click();
   await page
     .locator(".inspector .list-row")
-    .filter({ has: page.locator(".list-row-title", { hasText: "Elena Voss" }) })
+    .filter({ has: page.locator(".list-row-title", { hasText: name }) })
+    .first()
     .click();
 }
+
+/** Elena Voss's sheet in the inspector, from its Characters list. */
+const openElena = (page) => openSheet(page, "Characters", "Elena Voss");
 
 /** Carets blink and transitions move: hide and stop them so a screenshot only changes when the interface does. */
 const STEADY_CSS = `

@@ -29,7 +29,7 @@ function chapterFiles(dir: string): string[] {
 }
 
 describe("Markdown round trip", () => {
-  const manuscript = join(__dirname, "../../../sample-project/MyNovel/manuscript");
+  const manuscript = join(__dirname, "../../../sample-project/Example project/manuscript");
 
   it.each(chapterFiles(manuscript))("keeps %s byte for byte", (path) => {
     const original = readFileSync(path, "utf8");

@@ -778,7 +778,7 @@ function ProjectsView({ source, intent, headingId, onClose, onPendingChange }: P
           {failureAt(CREATE)}
         </form>
       ) : (
-        <p className="projects-note muted">The browser preview only has the sample project.</p>
+        <p className="projects-note muted">The browser preview only has the example project.</p>
       )}
 
       <AboutLine openUrl={source.openUrl} />

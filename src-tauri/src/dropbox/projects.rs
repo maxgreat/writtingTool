@@ -218,23 +218,26 @@ mod tests {
         use crate::project::install_sample;
         use crate::sync::memory::Memory;
         let cloud = Memory::default();
-        cloud.create_folder("/mynovel").unwrap();
+        cloud.create_folder("/example project").unwrap();
         let here = tempfile::tempdir().unwrap();
         let project = fs::canonicalize(install_sample(here.path()).unwrap()).unwrap();
         put_in(&cloud, "dbid:ada", &project, &Mutex::new(())).unwrap();
-        assert!(cloud.text("/MyNovel 2/project.json").is_some(), "the taken name is left alone");
+        assert!(cloud.text("/Example project 2/project.json").is_some(), "the taken name is left alone");
         assert!(put_in(&cloud, "dbid:ada", &project, &Mutex::new(())).is_err());
 
         let there = tempfile::tempdir().unwrap();
-        fs::create_dir(there.path().join("MyNovel 2")).unwrap();
-        let copy = fetch_from(&cloud, "dbid:ada", there.path(), "/MyNovel 2").unwrap();
-        assert_eq!(copy.file_name().unwrap(), "MyNovel 2 2");
+        fs::create_dir(there.path().join("Example project 2")).unwrap();
+        let copy = fetch_from(&cloud, "dbid:ada", there.path(), "/Example project 2").unwrap();
+        assert_eq!(copy.file_name().unwrap(), "Example project 2 2");
         assert!(ProjectRoot::open(&copy).is_ok());
         assert_eq!(
-            fs::read_to_string(copy.join("manuscript/Part 1 - Arrival/01 The arrival.md")).unwrap(),
-            fs::read_to_string(project.join("manuscript/Part 1 - Arrival/01 The arrival.md")).unwrap()
+            fs::read_to_string(copy.join("manuscript/Part 1 - Arrival/02 The arrival.md")).unwrap(),
+            fs::read_to_string(project.join("manuscript/Part 1 - Arrival/02 The arrival.md")).unwrap()
         );
-        assert_eq!(local_copy_in(&[copy.clone(), project.clone()], "dbid:ada", "/mynovel 2"), Some(copy.clone()));
+        assert_eq!(
+            local_copy_in(&[copy.clone(), project.clone()], "dbid:ada", "/example project 2"),
+            Some(copy.clone())
+        );
         let names: Vec<_> = fs::read_dir(there.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 2, "no download folder left behind: {names:?}");
     }

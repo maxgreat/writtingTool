@@ -18,8 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use include_dir::{Dir, include_dir};
 use serde::{Deserialize, Serialize};
 
-static SAMPLE_PROJECT: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../sample-project/MyNovel");
-const SAMPLE_FOLDER: &str = "MyNovel";
+static SAMPLE_PROJECT: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../sample-project/Example project");
+const SAMPLE_FOLDER: &str = "Example project";
 
 const PROJECT_FILE: &str = "project.json";
 /// The project's own words for the spelling check, one per line.
@@ -866,10 +866,11 @@ mod tests {
     fn installs_and_reads_the_sample_project() {
         let (_dir, root) = sample();
         let snapshot = root.snapshot().unwrap();
-        assert_eq!(snapshot.folder_name, "MyNovel");
+        assert_eq!(snapshot.folder_name, "Example project");
         assert!(snapshot.project_json.is_some());
         let paths: Vec<_> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
-        assert!(paths.contains(&"manuscript/Part 1 - Arrival/01 The arrival.md"));
+        assert!(paths.contains(&"manuscript/01 Start here.md"));
+        assert!(paths.contains(&"manuscript/Part 1 - Arrival/02 The arrival.md"));
         assert!(paths.contains(&"sheets/characters/Elena Voss.md"));
         assert!(!paths.iter().any(|p| p.ends_with("dictionary.txt")));
         assert_eq!(snapshot.dictionary.as_deref().map(str::trim), Some("Lowmere"));
@@ -882,7 +883,7 @@ mod tests {
     fn installing_twice_keeps_the_existing_project() {
         let dir = tempfile::tempdir().unwrap();
         let path = install_sample(dir.path()).unwrap();
-        let chapter = path.join("manuscript/Part 1 - Arrival/01 The arrival.md");
+        let chapter = path.join("manuscript/Part 1 - Arrival/02 The arrival.md");
         fs::write(&chapter, "# Changed\n").unwrap();
         install_sample(dir.path()).unwrap();
         assert_eq!(fs::read_to_string(&chapter).unwrap(), "# Changed\n");
@@ -897,8 +898,8 @@ mod tests {
     #[test]
     fn writes_a_chapter_atomically() {
         let (_dir, root) = sample();
-        root.write("manuscript/Part 1 - Arrival/01 The arrival.md", "# New\n").unwrap();
-        let text = fs::read_to_string(root.root.join("manuscript/Part 1 - Arrival/01 The arrival.md")).unwrap();
+        root.write("manuscript/Part 1 - Arrival/02 The arrival.md", "# New\n").unwrap();
+        let text = fs::read_to_string(root.root.join("manuscript/Part 1 - Arrival/02 The arrival.md")).unwrap();
         assert_eq!(text, "# New\n");
         let leftovers: Vec<_> = fs::read_dir(root.root.join("manuscript/Part 1 - Arrival"))
             .unwrap()
@@ -915,8 +916,8 @@ mod tests {
         root.write("dictionary.txt", "Lowmere\nVarn\n").unwrap();
         assert_eq!(root.snapshot().unwrap().dictionary.as_deref(), Some("Lowmere\nVarn\n"));
         assert_eq!(root.snapshot().unwrap().dictionary_problem, None);
-        root.write("sheets/places/Lowmere.md", "---\nname: Lowmere\n---\n").unwrap();
-        assert!(root.root.join("sheets/places/Lowmere.md").is_file());
+        root.write("sheets/places/Old Mill.md", "---\nname: Old Mill\n---\n").unwrap();
+        assert!(root.root.join("sheets/places/Old Mill.md").is_file());
     }
 
     #[test]
@@ -1039,7 +1040,7 @@ mod tests {
         assert!(snapshot.problems[0].contains("not UTF-8"));
     }
 
-    const ARRIVAL: &str = "manuscript/Part 1 - Arrival/01 The arrival.md";
+    const ARRIVAL: &str = "manuscript/Part 1 - Arrival/02 The arrival.md";
 
     fn read(root: &ProjectRoot, relative: &str) -> String {
         fs::read_to_string(root.root.join(relative)).unwrap()
@@ -1054,7 +1055,7 @@ mod tests {
         let versions = root.versions(ARRIVAL).unwrap();
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].text, original);
-        assert!(root.root.join("snapshots/manuscript/Part 1 - Arrival/01 The arrival").is_dir());
+        assert!(root.root.join("snapshots/manuscript/Part 1 - Arrival/02 The arrival").is_dir());
 
         // A save soon after keeps nothing more: the newest version is recent.
         root.keep_before_write(ARRIVAL, "# Newer\n").unwrap();
@@ -1126,7 +1127,7 @@ mod tests {
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
-    const FERRYMAN: &str = "manuscript/Part 1 - Arrival/02 The ferryman.md";
+    const FERRYMAN: &str = "manuscript/Part 1 - Arrival/03 The ferryman.md";
 
     fn change(folders: &[&str], moves: &[(&str, &str)], writes: &[(&str, &str)]) -> Change {
         Change {
@@ -1181,9 +1182,9 @@ mod tests {
         root.apply(&change(&["trash"], &[("manuscript/Part 1 - Arrival", "trash/Part 1 - Arrival")], &[]))
             .unwrap();
         assert!(!root.root.join("manuscript/Part 1 - Arrival").exists());
-        assert!(root.root.join("snapshots/trash/Part 1 - Arrival/01 The arrival").is_dir());
+        assert!(root.root.join("snapshots/trash/Part 1 - Arrival/02 The arrival").is_dir());
         let snapshot = root.snapshot().unwrap();
-        assert!(snapshot.files.iter().any(|f| f.path == "trash/Part 1 - Arrival/01 The arrival.md"));
+        assert!(snapshot.files.iter().any(|f| f.path == "trash/Part 1 - Arrival/02 The arrival.md"));
         assert!(snapshot.folders.contains(&"trash/Part 1 - Arrival".to_string()));
 
         root.apply(&change(&[], &[("trash/Part 1 - Arrival", "manuscript/Part 1 - Arrival")], &[]))
@@ -1260,7 +1261,7 @@ mod tests {
         let arrival = read(&root, ARRIVAL);
         let result = root.apply(&change(
             &["trash"],
-            &[(ARRIVAL, "trash/01 The arrival.md")],
+            &[(ARRIVAL, "trash/02 The arrival.md")],
             &[("project.json", "{}"), ("notes.md", "x")],
         ));
         assert!(result.is_err());

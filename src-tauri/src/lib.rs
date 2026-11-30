@@ -200,7 +200,7 @@ async fn open_sample_project(app: AppHandle, state: State<'_, AppState>) -> Resu
     let mut guard = state.project.lock().map_err(|_| "The project state is unavailable.")?;
     let projects = projects_dir(&app)?;
     let dir = project::install_sample(&projects)
-        .map_err(|e| format!("Cannot install the sample project in {}: {e}", projects.display()))?;
+        .map_err(|e| format!("Cannot install the example project in {}: {e}", projects.display()))?;
     open_into(&mut guard, dir)
 }
 

@@ -363,7 +363,7 @@ describe("a new project", () => {
     await openView();
     expect(dialog()?.querySelector("form")).toBeNull();
     expect(dialog()?.querySelector(".projects-note")?.textContent).toBe(
-      "The browser preview only has the sample project.",
+      "The browser preview only has the example project.",
     );
   });
 

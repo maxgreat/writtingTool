@@ -11,9 +11,10 @@ import {
   withSheetText,
   type ProjectSnapshot,
 } from "../project";
+import { nestedSheets, sheetTree } from "../sheetTree";
 import { countWords } from "../words";
 
-const sampleRoot = join(__dirname, "../../../sample-project/MyNovel");
+const sampleRoot = join(__dirname, "../../../sample-project/Example project");
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -30,7 +31,7 @@ function sampleSnapshot(): ProjectSnapshot {
   );
   return {
     root: sampleRoot,
-    folderName: "MyNovel",
+    folderName: "Example project",
     projectJson: readFileSync(join(sampleRoot, "project.json"), "utf8"),
     files,
     skipped: [],
@@ -41,12 +42,14 @@ describe("buildProject", () => {
   const project = buildProject(sampleSnapshot());
 
   it("reads the binder: parts as folders, chapters in file-name order", () => {
-    expect(project.title).toBe("The Ferryman’s Debt");
+    expect(project.title).toBe("Example project");
     expect(project.binder.map((b) => (b.type === "part" ? b.title : b.id))).toEqual([
+      "manuscript/01 Start here.md",
       "Part 1 - Arrival",
       "Part 2 - The river",
     ]);
     expect(project.chapterOrder.map((id) => project.chapters[id].title)).toEqual([
+      "Start here",
       "The arrival",
       "The ferryman",
       "Upstream",
@@ -55,7 +58,7 @@ describe("buildProject", () => {
   });
 
   it("takes status, point of view and synopsis from project.json", () => {
-    const first = project.chapters["manuscript/Part 1 - Arrival/01 The arrival.md"];
+    const first = project.chapters["manuscript/Part 1 - Arrival/02 The arrival.md"];
     expect(first.status).toBe("Revised");
     expect(first.pov).toBe("Elena Voss");
     expect(first.wordCount).toBeGreaterThan(50);
@@ -73,7 +76,16 @@ describe("buildProject", () => {
       ["role", "Ferryman"],
       ["age", "61"],
     ]);
+    expect(kell.parent).toBe("Ferrymen of the Sel");
     expect(project.sheetTypes.map((t) => t.folder)).toEqual(["characters", "places", "notes"]);
+  });
+
+  it("puts places inside places and characters inside a group", () => {
+    const tree = sheetTree(project.sheets);
+    const rows = (kind: string) =>
+      nestedSheets(project.sheets, kind, tree).map(({ sheet, depth }) => `${"  ".repeat(depth)}${sheet.name}`);
+    expect(rows("places")).toEqual(["Merrow Vale", "  Lowmere", "    Harbor Inn", "  Sel", "  Varn"]);
+    expect(rows("characters")).toEqual(["Elena Voss", "Ferrymen of the Sel", "  Arno Kell"]);
   });
 
   it("highlights characters and places but not notes", () => {
