@@ -124,6 +124,13 @@
   /* Layout. The phone breakpoint (700 px) is also in src/ui/hooks.ts. */
   --panel-max-share: 34vw;
   --phone-panel-width: min(86vw, 22rem);
+  /*
+   * How far the phone's top bar buttons reach up into the system's status bar (Android's clock and
+   * battery, not the app's own), which the app is drawn behind. Its icons, about 20 px tall, sit centred
+   * in it, so only its lower part is empty: the buttons take half of what the inset leaves past a 24 px
+   * band for the icons, and no more than 12 px. Zero for a 24 px status bar, and without one.
+   */
+  --system-bar-overlap: clamp(0px, calc((env(safe-area-inset-top) - var(--space-6)) / 2), var(--space-3));
   --sheet-preview-height: 50dvh;
   /* A sheet as tall as its content, up to this (the Projects view on phones). */
   --sheet-max-height: 90dvh;

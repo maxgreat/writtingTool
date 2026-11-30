@@ -188,9 +188,34 @@
  * right, with nothing between. The bottom holds the formatting controls,
  * above the status bar or the on-screen keyboard: below the window's top
  * edge, so without its safe-area padding.
+ *
+ * The top part shares its colour with the system's status bar above it
+ * (the clock and battery), so it sits close: its buttons reach up into
+ * that bar's empty lower part, and the room below them halves. Without a
+ * status bar (a narrow desktop window), the room stays as elsewhere.
  */
 .format-bar--top {
   justify-content: space-between;
+  padding-top: calc(max(var(--space-2), env(safe-area-inset-top)) - var(--system-bar-overlap));
+  padding-bottom: max(var(--space-1), calc(var(--space-2) - env(safe-area-inset-top)));
+}
+
+/*
+ * Taps inside the status bar never reach the app, so each button also
+ * takes them as far below itself as it reaches up into it: an invisible
+ * zone over the top of the text, keeping the full control height to tap.
+ */
+.format-bar--top .btn {
+  position: relative;
+}
+
+.format-bar--top .btn::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: var(--system-bar-overlap);
 }
 
 .format-bar--bottom {
