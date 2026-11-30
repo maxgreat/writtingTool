@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { ChevronDown, Plus, X } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -11,15 +11,19 @@ import {
 } from "react";
 import type { Alias, Sheet, SheetType } from "../core/project";
 import { formFields, type SheetEdit } from "../core/sheetFile";
+import { nestedSheets, parentEdit, possibleParents, type SheetTree } from "../core/sheetTree";
 import { useBackLayer } from "./BackStack";
 import { cx, errorMessage } from "./dom";
 import { useFitHeight } from "./hooks";
-import { fieldLabel, looksNumeric } from "./sheets";
+import { fieldLabel, looksNumeric, lostParent } from "./sheets";
 
 export interface SheetFormProps {
   sheet: Sheet;
   /** The sheet's type: its template fields are offered, empty, until they are filled in. */
   type: SheetType | undefined;
+  /** The project's sheets, and which is in which (sheetTree, kept with them): the sheets Part of offers. */
+  sheets: Sheet[];
+  tree: SheetTree;
   /**
    * useProject's updateSheet: saved like an edit. Throws, changing nothing,
    * when the edit is refused (an empty name); the form shows the reason.
@@ -29,7 +33,16 @@ export interface SheetFormProps {
   busy: boolean;
 }
 
-type Part = "name" | "aliases" | "fields" | "new-field" | "notes";
+type Part = "name" | "aliases" | "parent" | "fields" | "new-field" | "notes";
+
+/**
+ * Part of's choice for an `in` that finds no sheet, which shows what the file
+ * says. Sheet ids are paths under sheets/, so none is this.
+ */
+const AS_WRITTEN = "as-written";
+
+/** A choice's level in Part of, shown in its text: a select's options can't be indented by the stylesheet. */
+const optionIndent = (depth: number) => "\u00A0".repeat(4 * depth);
 
 interface AliasRow {
   id: number;
@@ -101,12 +114,13 @@ const onEnter = (run: () => void) => (event: KeyboardEvent<HTMLInputElement>) =>
 };
 
 /**
- * A sheet's form: its name, other names, fields and notes. Names are saved
- * when the writer leaves the field or presses Enter (each new name rebuilds
- * the highlights); fields and notes as they are typed. Mount one per sheet
- * (key it by project and sheet), for a sheet whose header can be read.
+ * A sheet's form: its name, other names, the sheet it is part of, fields and
+ * notes. Names are saved when the writer leaves the field or presses Enter
+ * (each new name rebuilds the highlights); Part of as it is chosen; fields
+ * and notes as they are typed. Mount one per sheet (key it by project and
+ * sheet), for a sheet whose header can be read.
  */
-export function SheetForm({ sheet, type, onChange, busy }: SheetFormProps) {
+export function SheetForm({ sheet, type, sheets, tree, onChange, busy }: SheetFormProps) {
   const [name, setName] = useFollowed(sheet.name, () => sheet.name, (shown) => shown.trim());
   const [aliases, setAliases] = useFollowed<AliasRow[]>(
     aliasesKey(sheet.aliases),
@@ -209,6 +223,27 @@ export function SheetForm({ sheet, type, onChange, busy }: SheetFormProps) {
     const row: AliasRow = { id: rowId(), text: "", ignoreCase: false };
     setAliases([...aliases, row]);
     afterRender.current = () => rootRef.current?.querySelector<HTMLElement>(`[data-row="${row.id}"] input`)?.focus();
+  };
+
+  /* Part of --------------------------------------------------------------- */
+
+  // Shown as the sheet has it, never as typed: a refused choice leaves the sheet, and so the select, as it was.
+  const parent = tree.parent.get(sheet.id);
+  const lost = lostParent(sheet, tree);
+  const partOf = parent ? parent.id : lost !== null ? AS_WRITTEN : "";
+  const possible = new Set(possibleParents(sheets, sheet, tree).map((s) => s.id));
+  const parentChoices = nestedSheets(sheets, sheet.kind, tree).filter((row) => possible.has(row.sheet.id));
+
+  const choosePart = (value: string) => {
+    if (busy || value === AS_WRITTEN) return;
+    let edit: SheetEdit;
+    try {
+      edit = parentEdit(sheets, sheet.id, value === "" ? null : value);
+    } catch (error) {
+      setFailure({ at: "parent", message: errorMessage(error) });
+      return;
+    }
+    save("parent", edit);
   };
 
   /* Fields ---------------------------------------------------------------- */
@@ -373,6 +408,34 @@ export function SheetForm({ sheet, type, onChange, busy }: SheetFormProps) {
           Add another name
         </button>
         {error("aliases")}
+      </section>
+
+      <section className="sheet-form-group" aria-label="Part of">
+        <h3 className="section-label">
+          <label htmlFor={`${ids}-parent`}>Part of</label>
+        </h3>
+        <span className="select">
+          <select
+            id={`${ids}-parent`}
+            className="input"
+            value={partOf}
+            disabled={busy}
+            onChange={(event) => choosePart(event.target.value)}
+            {...invalid("parent")}
+          >
+            <option value="">None</option>
+            {parentChoices.map((row) => (
+              <option key={row.sheet.id} value={row.sheet.id}>
+                {`${optionIndent(row.depth)}${row.sheet.name}`}
+              </option>
+            ))}
+            {lost !== null && (
+              <option value={AS_WRITTEN}>{`${sheet.parent} (${lost})`}</option>
+            )}
+          </select>
+          <ChevronDown className="chevron" aria-hidden />
+        </span>
+        {error("parent")}
       </section>
 
       <div className="sheet-form-group">

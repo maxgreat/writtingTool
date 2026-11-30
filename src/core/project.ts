@@ -34,6 +34,12 @@ export interface Sheet {
   kind: string;
   name: string;
   aliases: Alias[];
+  /**
+   * The name of the sheet this one is part of, from its `in` field (a
+   * country for a city, an army for a soldier); empty when it has none.
+   * Which sheet that is, see sheetTree.ts.
+   */
+  parent: string;
   /** Other typed fields from the YAML header, in file order. */
   fields: [string, string][];
   /** Free notes after the header, as Markdown. */
@@ -223,8 +229,11 @@ function parseAliases(value: unknown): Alias[] {
   return aliases.filter((a) => a.text.trim() !== "");
 }
 
-/** Header keys that are not fields: the name and other names have their own place on a sheet. */
-export const RESERVED_KEYS = new Set(["name", "aliases"]);
+/**
+ * Header keys that are not fields: the name, the other names and the sheet
+ * it is part of (`in`) have their own place on a sheet.
+ */
+export const RESERVED_KEYS = new Set(["name", "aliases", "in"]);
 
 /** A header with nothing in it (no line, or only `~`): it is an empty list of fields. */
 export function isEmptyHeader(contents: Document["contents"]): boolean {
@@ -315,11 +324,13 @@ export function parseSheet(path: string, text: string, problems: string[]): Shee
     }
   }
   const name = typeof data.name === "string" && data.name.trim() !== "" ? data.name.trim() : stem(path);
+  const parent = typeof data.in === "string" || typeof data.in === "number" ? String(data.in).trim() : "";
   return {
     id: path,
     kind,
     name,
     aliases: parseAliases(data.aliases),
+    parent,
     fields,
     body: body.replace(/^\s+/u, ""),
     text,
@@ -361,15 +372,15 @@ function parseSheetTypes(value: unknown, sheets: Sheet[]): SheetType[] {
     for (const item of value) {
       if (isRecord(item) && typeof item.folder === "string" && item.folder !== "") {
         // Keys as a sheet's header would hold them, without spaces around. The
-        // name and other names have their own place on a sheet: they are
-        // never template fields.
+        // name, other names and the sheet it is part of have their own place
+        // on a sheet: they are never template fields.
         const fields = Array.isArray(item.fields)
           ? [
               ...new Set(
                 item.fields
                   .filter((f): f is string => typeof f === "string")
                   .map((f) => f.trim())
-                  .filter((f) => f !== "" && f !== "name" && f !== "aliases"),
+                  .filter((f) => f !== "" && !RESERVED_KEYS.has(f)),
               ),
             ]
           : defaultFields(item.folder);

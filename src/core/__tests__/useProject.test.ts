@@ -532,6 +532,34 @@ describe("sheets", () => {
     expect(sheet("sheets/characters/Tomas.md")?.name).toBe("Tomas");
   });
 
+  it("creates a sheet inside another, and keeps it there when that one is renamed", async () => {
+    const ASTER = "sheets/places/Aster.md";
+    const VARN = "sheets/places/Varn.md";
+    await act(async () => {
+      await api.createSheet("places", "Aster");
+      await api.createSheet("places", "Varn", ASTER);
+    });
+    expect(applyChanges).toHaveBeenLastCalledWith(
+      snapshot.root,
+      expect.objectContaining({ writes: [{ path: VARN, text: "---\nname: Varn\nin: Aster\n---\n", mustBeNew: true }] }),
+    );
+    expect(sheet(VARN)?.parent).toBe("Aster");
+
+    act(() => api.updateSheet(ASTER, { name: "Kingdom of Aster" }));
+    expect(sheet(VARN)?.parent).toBe("Kingdom of Aster");
+    await settle(AUTOSAVE_DELAY_MS);
+    expect(writeFile).toHaveBeenCalledWith(snapshot.root, ASTER, "---\nname: Kingdom of Aster\n---\n");
+    expect(writeFile).toHaveBeenCalledWith(snapshot.root, VARN, "---\nname: Varn\nin: Kingdom of Aster\n---\n");
+  });
+
+  it("refuses to create a sheet inside one that is gone or of another type", async () => {
+    await act(async () => {
+      await expect(api.createSheet("places", "Varn", "sheets/places/Gone.md")).rejects.toThrow("no longer in the project");
+      await expect(api.createSheet("places", "Varn", ELENA)).rejects.toThrow("no longer in the project");
+    });
+    expect(applyChanges).not.toHaveBeenCalled();
+  });
+
   it("passes on the core's refusal and adds nothing", async () => {
     applyChanges.mockRejectedValue(new Error("sheets/characters/Elena.md already exists"));
     await act(async () => {

@@ -3,6 +3,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -25,7 +26,8 @@ import {
   type Place,
   type Plan,
 } from "../core/binder";
-import type { BinderItem, Project } from "../core/project";
+import type { BinderItem, Project, Sheet } from "../core/project";
+import { nestedSheets, sheetsInside, sheetTree } from "../core/sheetTree";
 import {
   chapterMoveTo,
   chapterPlace,
@@ -43,7 +45,7 @@ import { contextMenuAnchor, cx, errorMessage, focusLost, formatCount, plural } f
 import { MenuButton, MenuItem, Popover } from "./Popover";
 import { ProjectsButton, type ProjectsDialogControl } from "./Projects";
 import { SheetMenuItems } from "./SheetMenu";
-import { newSheetLabel, sheetNoun } from "./sheets";
+import { depthStyle, holdRefusal, newSheetLabel, sheetNoun } from "./sheets";
 import { SheetTypeIcon } from "./SheetTypeIcon";
 import { useBinderDrag } from "./useBinderDrag";
 
@@ -65,9 +67,12 @@ export interface BinderProps {
   onChange(makePlan: (project: Project) => Plan | null): Promise<void>;
   /** Sets a chapter's status (useProject's updateChapterDetails). Throws when project.json can't be written. */
   onChapterDetails(id: string, details: ChapterDetails): void;
-  /** useProject's createSheet: resolves to the new sheet's id, or rejects with a message for the writer. */
-  onCreateSheet(kind: string, name: string): Promise<string>;
-  /** A sheet was made from its group here: it opens in its form. */
+  /**
+   * useProject's createSheet: resolves to the new sheet's id, or rejects with
+   * a message for the writer. With `parentId`, the sheet is made inside that one.
+   */
+  onCreateSheet(kind: string, name: string, parentId?: string): Promise<string>;
+  /** A sheet was made from its group here, or from another sheet's menu: it opens in its form. */
   onSheetCreated(id: string): void;
   /** The project on disk is changing (a binder change, a restore, another project): binder actions wait. */
   busy: boolean;
@@ -77,11 +82,15 @@ export interface BinderProps {
   newChapterRequest?: number;
 }
 
-/** What is being named in the binder: a new item at its place, a new sheet in its type's group, or an item being renamed. */
+/**
+ * What is being named in the binder: a new item at its place, a new sheet in
+ * its type's group (at the top, or inside the sheet `parent`), or an item
+ * being renamed.
+ */
 type Naming =
   | { kind: "new-chapter"; place: Place }
   | { kind: "new-part"; index: number }
-  | { kind: "new-sheet"; folder: string }
+  | { kind: "new-sheet"; folder: string; parent: string | null }
   | { kind: "rename-chapter"; id: string }
   | { kind: "rename-part"; id: string };
 
@@ -114,13 +123,22 @@ const TRASH_GROUP = "trash";
 const sheetGroup = (folder: string) => `sheets/${folder}`;
 
 /**
+ * A sheet's key in `collapsed`, for the sheets inside it. Parts' keys are
+ * paths under manuscript/, sheet types' start with sheets/, and the Trash's
+ * is "trash", so none of them starts with "sheet:".
+ */
+const sheetFold = (id: string) => `sheet:${id}`;
+
+/**
  * The left panel: the project title (which opens the Projects view), parts
  * as folders with their chapters, each sheet type with its sheets, then the
  * Trash. Chapters and parts have a menu (right-click, long-press, or the
  * More button) to rename, set a status, move, add and trash; a mouse or pen
  * can also drag them. Each sheet type has a New button, which asks for the
- * name in its group; the top add menu offers the same. Sheets have a menu
- * too, to edit them in the inspector or move them to the Trash.
+ * name in its group; the top add menu offers the same. A type's sheets show
+ * as a tree, each sheet with the sheets inside it, which fold under it.
+ * Sheets have a menu too, to edit them in the inspector, make a sheet inside
+ * them, or move them to the Trash.
  */
 export function Binder({
   project,
@@ -146,6 +164,10 @@ export function Binder({
   const [working, setWorking] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const busy = projectBusy || working !== null;
+
+  const tree = useMemo(() => sheetTree(project.sheets), [project.sheets]);
+  /** Each sheet's place in the project, for the ids of the lists it folds: sheet ids are paths, with spaces. */
+  const sheetIndex = useMemo(() => new Map(project.sheets.map((s, at) => [s.id, at])), [project.sheets]);
 
   const baseId = useId();
   const menuId = `${baseId}-menu`;
@@ -177,6 +199,11 @@ export function Binder({
     setFailure(null);
   }
 
+  // A sheet being named inside one that is gone (moved to the Trash, read again from disk) has nowhere to show.
+  if (editing?.kind === "new-sheet" && editing.parent !== null && !sheetIndex.has(editing.parent)) {
+    setEditing(null);
+  }
+
   const expand = (id: string) =>
     setCollapsed((current) => {
       if (!current.has(id)) return current;
@@ -193,6 +220,17 @@ export function Binder({
       return next;
     });
 
+  /** What must be open for a new sheet's name to show: its type's group, and the sheet it goes in with those around it. */
+  const foldsAbove = (folder: string, parent: string | null): string[] => {
+    const keys = [sheetGroup(folder)];
+    let at = parent === null ? undefined : project.sheets.find((s) => s.id === parent);
+    while (at) {
+      keys.push(sheetFold(at.id));
+      at = tree.parent.get(at.id);
+    }
+    return keys;
+  };
+
   const startEditing = (next: Naming, initial: string, returnTo: () => void) => {
     setMenu(null);
     setAddOpen(false);
@@ -200,7 +238,7 @@ export function Binder({
     setEditing({ ...next, returnTo });
     setDraft(initial);
     if (next.kind === "new-chapter" && next.place.partId) expand(next.place.partId);
-    if (next.kind === "new-sheet") expand(sheetGroup(next.folder));
+    if (next.kind === "new-sheet") foldsAbove(next.folder, next.parent).forEach(expand);
   };
 
   const addButton = () => addRef.current?.querySelector<HTMLElement>("button") ?? null;
@@ -212,21 +250,24 @@ export function Binder({
   };
 
   /**
-   * Asks for a new sheet's name in its type's group; one already being named
-   * there keeps its text. The group opens if it was folded meanwhile, and the
+   * Asks for a new sheet's name in its type's group, at the top or inside
+   * the sheet `parent`; one already being named there keeps its text. The
+   * group (and the sheet it goes in) opens if it was folded meanwhile, and the
    * field takes focus once it is shown.
    */
-  const startNewSheet = (folder: string, returnTo: () => void) => {
-    if (editing?.kind === "new-sheet" && editing.folder === folder) {
+  const startNewSheet = (folder: string, parent: string | null, returnTo: () => void) => {
+    if (editing?.kind === "new-sheet" && editing.folder === folder && editing.parent === parent) {
       setAddOpen(false);
+      setMenu(null);
       const focusField = () => navRef.current?.querySelector<HTMLElement>(".binder-input")?.focus();
-      if (collapsed.has(sheetGroup(folder))) {
-        expand(sheetGroup(folder));
+      const folded = foldsAbove(folder, parent).filter((key) => collapsed.has(key));
+      if (folded.length > 0) {
+        folded.forEach(expand);
         afterRender.current = focusField;
       } else focusField();
       return;
     }
-    startEditing({ kind: "new-sheet", folder }, "", returnTo);
+    startEditing({ kind: "new-sheet", folder, parent }, "", returnTo);
   };
 
   const focusRow = (type: DragItem["type"], id: string) => () => {
@@ -311,7 +352,7 @@ export function Binder({
    * Because of that, leaving the field never makes it: an empty name is
    * dropped, a typed one waits for Enter.
    */
-  const submitSheet = async (folder: string, viaBlur: boolean) => {
+  const submitSheet = async (folder: string, parent: string | null, viaBlur: boolean) => {
     const name = draft.trim();
     if (viaBlur) {
       if (name === "") {
@@ -329,7 +370,7 @@ export function Binder({
     setWorking("edit");
     let id: string;
     try {
-      id = await onCreateSheet(folder, name);
+      id = parent === null ? await onCreateSheet(folder, name) : await onCreateSheet(folder, name, parent);
     } catch (error) {
       if (shownRoot.current === startedIn) setFailure({ at: "edit", message: errorMessage(error) });
       return;
@@ -344,7 +385,7 @@ export function Binder({
   const submit = async (viaBlur: boolean) => {
     if (!editing || busy) return;
     if (editing.kind === "new-sheet") {
-      await submitSheet(editing.folder, viaBlur);
+      await submitSheet(editing.folder, editing.parent, viaBlur);
       return;
     }
     const title = draft.trim();
@@ -619,12 +660,14 @@ export function Binder({
 
   /**
    * A sheet's Move to Trash. Its row goes away, and focus with it: it goes
-   * to the next sheet of its type, else the one before, else the type's row.
+   * to the next sheet of its type as the tree lists them, else the one
+   * before, else the type's row. The sheets inside it stay, at the top of
+   * their type, so the next one is often the first of those.
    */
   const trashSheet = (id: string) => {
     const sheet = project.sheets.find((s) => s.id === id);
     if (!sheet) return;
-    const siblings = project.sheets.filter((s) => s.kind === sheet.kind).map((s) => s.id);
+    const siblings = nestedSheets(project.sheets, sheet.kind, tree).map((row) => row.sheet.id);
     const at = siblings.indexOf(id);
     const nearby = [siblings[at + 1], siblings[at - 1]].filter((s) => s !== undefined);
     const row = sheetRowButton(id);
@@ -638,6 +681,24 @@ export function Binder({
       if (row?.isConnected) afterRender.current = land;
       else land();
     });
+  };
+
+  /**
+   * A sheet's New place in Aster (or character, note, sheet): asks for the
+   * name under it, one level in, opening it if it was folded. A sheet whose
+   * name another of its type shares can't hold one: the reason shows by its
+   * row instead, as a failed move would.
+   */
+  const newSheetIn = (sheet: Sheet) => {
+    const refusal = holdRefusal(project.sheets, sheet);
+    if (refusal !== null) {
+      const returnTo = menu?.returnTo ?? null;
+      setMenu(null);
+      returnTo?.focus();
+      setFailure({ at: `sheet:${sheet.id}`, message: refusal });
+      return;
+    }
+    startNewSheet(sheet.kind, sheet.id, () => sheetRowButton(sheet.id)?.focus());
   };
 
   /** A sheet's Edit: its form opens in the inspector, which takes focus if it shows the form anew. */
@@ -810,13 +871,76 @@ export function Binder({
     );
   };
 
+  /** The name of a new sheet of type `folder`, at `depth` in its group: in its own item, stepped in as a sheet there. */
+  const newSheetField = (folder: string, depth: number, parent: Sheet | null) => (
+    <li key="new" className="binder-sheet" style={depthStyle(depth)}>
+      {editField({
+        part: false,
+        nested: true,
+        label: `Name of the new ${sheetNoun(folder)}${parent ? ` in ${parent.name}` : ""}`,
+        placeholder: "Name",
+      })}
+    </li>
+  );
+
+  /**
+   * A sheet's item, then the sheets inside it, one level in. Its chevron folds
+   * them; it is its own button, so the name still opens the sheet.
+   */
+  const sheetRow = (sheet: Sheet, depth: number, typeLabel: string): ReactNode => {
+    const children = tree.children.get(sheet.id) ?? [];
+    const naming = editing?.kind === "new-sheet" && editing.parent === sheet.id;
+    const open = !collapsed.has(sheetFold(sheet.id));
+    const contentId = `${baseId}-sheet-${sheetIndex.get(sheet.id)}`;
+    const item: RowItem = { type: "sheet", id: sheet.id };
+    const inside = `${typeLabel} in ${sheet.name}`;
+    return (
+      <li key={sheet.id} className="binder-sheet" style={depthStyle(depth)}>
+        <div
+          className={cx("binder-item", menuFor("sheet", sheet.id) && "is-menu-open")}
+          data-sheet-row={sheet.id}
+          aria-busy={working === `sheet:${sheet.id}` || undefined}
+          onContextMenu={(event) => onContextMenu(event, item)}
+        >
+          {children.length > 0 && (
+            <button
+              type="button"
+              className="binder-fold"
+              aria-label={inside}
+              title={inside}
+              aria-expanded={open}
+              aria-controls={contentId}
+              onClick={() => toggle(sheetFold(sheet.id))}
+            >
+              <ChevronRight className="disclosure" aria-hidden />
+            </button>
+          )}
+          <button type="button" className="binder-row binder-row--nested" onClick={() => onOpenSheet(sheet.id)}>
+            <span className="binder-row-title">{sheet.name}</span>
+          </button>
+          {moreButton(item, sheet.name)}
+        </div>
+        {failureAt(`sheet:${sheet.id}`, true)}
+        {(children.length > 0 || naming) && (
+          <div id={contentId} hidden={!open}>
+            <ul className="binder-list">
+              {naming && newSheetField(sheet.kind, depth + 1, sheet)}
+              {children.map((child) => sheetRow(child, depth + 1, typeLabel))}
+            </ul>
+          </div>
+        )}
+      </li>
+    );
+  };
+
   const mark = drag?.mark?.kind === "line" ? drag.mark : null;
   const menuItemExists = menu !== null && exists(`${menu.item.type}:${menu.item.id}`);
+  const menuSheet = menu?.item.type === "sheet" ? project.sheets.find((s) => s.id === menu.item.id) : undefined;
   const menuTitle =
     menu?.item.type === "chapter"
       ? project.chapters[menu.item.id]?.title
       : menu?.item.type === "sheet"
-        ? project.sheets.find((s) => s.id === menu.item.id)?.name
+        ? menuSheet?.name
         : partsOf(project.binder).find((p) => p.id === menu?.item.id)?.title;
 
   return (
@@ -865,7 +989,7 @@ export function Binder({
                   <MenuItem
                     key={type.folder}
                     noCheck
-                    onSelect={() => startNewSheet(type.folder, () => addButton()?.focus())}
+                    onSelect={() => startNewSheet(type.folder, null, () => addButton()?.focus())}
                   >
                     {newSheetLabel(type)}
                   </MenuItem>
@@ -905,9 +1029,9 @@ export function Binder({
       <section aria-label="Sheets">
         <ul className="binder-list">
           {project.sheetTypes.map((type) => {
-            const sheets = project.sheets.filter((s) => s.kind === type.folder);
+            const top = nestedSheets(project.sheets, type.folder, tree).filter((row) => row.depth === 0);
             const id = sheetGroup(type.folder);
-            const naming = editing?.kind === "new-sheet" && editing.folder === type.folder;
+            const naming = editing?.kind === "new-sheet" && editing.folder === type.folder && editing.parent === null;
             const add = newSheetLabel(type);
             return (
               <li key={type.folder}>
@@ -924,49 +1048,18 @@ export function Binder({
                       title={add}
                       disabled={busy}
                       data-sheet-add={type.folder}
-                      onClick={() => startNewSheet(type.folder, focusSheetAdd(type.folder))}
+                      onClick={() => startNewSheet(type.folder, null, focusSheetAdd(type.folder))}
                     >
                       <Plus aria-hidden />
                     </button>
                   }
                 >
-                  {sheets.length === 0 && !naming ? (
+                  {top.length === 0 && !naming ? (
                     <p className="empty-note empty-note--nested">No {type.label.toLowerCase()} yet.</p>
                   ) : (
                     <ul className="binder-list">
-                      {naming && (
-                        <li key="new">
-                          {editField({
-                            part: false,
-                            nested: true,
-                            label: `Name of the new ${sheetNoun(type.folder)}`,
-                            placeholder: "Name",
-                          })}
-                        </li>
-                      )}
-                      {sheets.map((sheet) => {
-                        const item: RowItem = { type: "sheet", id: sheet.id };
-                        return (
-                          <li key={sheet.id}>
-                            <div
-                              className={cx("binder-item", menuFor("sheet", sheet.id) && "is-menu-open")}
-                              data-sheet-row={sheet.id}
-                              aria-busy={working === `sheet:${sheet.id}` || undefined}
-                              onContextMenu={(event) => onContextMenu(event, item)}
-                            >
-                              <button
-                                type="button"
-                                className="binder-row binder-row--nested"
-                                onClick={() => onOpenSheet(sheet.id)}
-                              >
-                                <span className="binder-row-title">{sheet.name}</span>
-                              </button>
-                              {moreButton(item, sheet.name)}
-                            </div>
-                            {failureAt(`sheet:${sheet.id}`, true)}
-                          </li>
-                        );
-                      })}
+                      {naming && newSheetField(type.folder, 0, null)}
+                      {top.map((row) => sheetRow(row.sheet, 0, type.label))}
                     </ul>
                   )}
                 </Group>
@@ -1035,10 +1128,15 @@ export function Binder({
           ) : menu.item.type === "part" ? (
             partMenu(menu.item.id)
           ) : (
-            <SheetMenuItems
-              onEdit={() => editSheet(menu.item.id)}
-              onTrash={() => trashSheet(menu.item.id)}
-            />
+            menuSheet && (
+              <SheetMenuItems
+                sheet={menuSheet}
+                inside={sheetsInside(menuSheet.id, tree).size}
+                onEdit={() => editSheet(menuSheet.id)}
+                onNewInside={() => newSheetIn(menuSheet)}
+                onTrash={() => trashSheet(menuSheet.id)}
+              />
+            )
           )}
         </Popover>
       )}

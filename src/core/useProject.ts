@@ -6,6 +6,7 @@ import { withIgnoredName, withNotName, type ProjectJsonWrite } from "./nameChoic
 import type { IgnoredName } from "./names";
 import { buildNameMatcher, buildProject, withChapterText, withSheetText, type Project, type ProjectSnapshot } from "./project";
 import { editSheetText, newSheetPath, newSheetText, type SheetEdit } from "./sheetFile";
+import { canHoldSheets, keepChildren } from "./sheetTree";
 import { withExportChoice, withExportPreset } from "./exportBook";
 import type { ExportFormat, ExportSettings } from "./exportSettings";
 import { withLanguage } from "./projectSettings";
@@ -677,7 +678,9 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
   /**
    * Changes a sheet from the inspector's form, saved like an edit. Throws,
    * changing nothing, when the sheet's header can't be read (rewriting it
-   * could lose what is there) or the edit is refused (an empty name).
+   * could lose what is there) or the edit is refused (an empty name). The
+   * sheets that were in it stay there when it is renamed: their `in` takes
+   * the new name, saved with it.
    */
   const updateSheet = useCallback((id: string, edit: SheetEdit) => {
     const current = projectRef.current;
@@ -686,9 +689,18 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
     if (!sheet) throw new Error("That sheet is no longer in the project.");
     if (!sheet.editable) throw new Error("This sheet's header could not be read. Fix it in the file first.");
     const text = editSheetText(sheet.text, edit);
-    const next = withSheetText(current, id, text);
+    let next = withSheetText(current, id, text);
     if (next === current) return;
-    changeLater(next, id, text);
+    // Every file is worked out before any is saved, so a refusal changes nothing.
+    const writes = [{ path: id, text }];
+    for (const child of keepChildren(current.sheets, next.sheets, id)) {
+      const childSheet = next.sheets.find((s) => s.id === child.id);
+      if (!childSheet) continue;
+      const childText = editSheetText(childSheet.text, child.edit);
+      next = withSheetText(next, child.id, childText);
+      writes.push({ path: child.id, text: childText });
+    }
+    for (const write of writes) changeLater(next, write.path, write.text);
   }, [changeLater]);
 
   /**
@@ -696,14 +708,24 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
    * and resolves to its id. The core makes the type's folder if it is
    * missing and never replaces a file. The sheet joins the project as it is
    * in memory, so the open chapter and its caret stay as they are. Rejects
-   * with a message for the writer if the file can't be made.
+   * with a message for the writer if the file can't be made. With `parent`
+   * (a sheet's id), the new sheet is part of that sheet.
    */
-  const createSheet = useCallback(async (kind: string, name: string): Promise<string> => {
+  const createSheet = useCallback(async (kind: string, name: string, parent?: string): Promise<string> => {
     const target = backendRef.current;
     const current = projectRef.current;
     if (!target || !current) throw new Error("No project is open.");
     if (switchingRef.current) throw new Error("The project is changing on disk. Try again in a moment.");
-    const text = newSheetText(name);
+    let parentName = "";
+    if (parent !== undefined) {
+      const holder = current.sheets.find((s) => s.id === parent);
+      if (!holder || holder.kind !== kind) throw new Error("The sheet it was to be part of is no longer in the project.");
+      if (!canHoldSheets(current.sheets, holder)) {
+        throw new Error(`More than one sheet is called ${holder.name}. Give them different names first.`);
+      }
+      parentName = holder.name;
+    }
+    const text = newSheetText(name, parentName);
     const id = newSheetPath(current, kind, name);
     await target.applyChanges(current.root, {
       folders: [],

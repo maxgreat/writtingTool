@@ -255,3 +255,40 @@ describe("formFields", () => {
     ]);
   });
 });
+
+describe("the sheet a sheet is part of", () => {
+  const VARN = "---\nname: Varn\naliases: [the town]\n# Its size\ntype: Town\n---\nNotes.\n";
+
+  it("is read from `in`, and is not a field", () => {
+    const sheet = parseSheet("sheets/places/Varn.md", "---\nname: Varn\nin: Aster\ntype: Town\n---\n", []);
+    expect(sheet.parent).toBe("Aster");
+    expect(sheet.fields).toEqual([["type", "Town"]]);
+    expect(parseSheet("sheets/places/Varn.md", "---\nname: Varn\nin: [a, b]\n---\n", []).parent).toBe("");
+  });
+
+  it("is written after the name and other names, and taken out when emptied", () => {
+    const placed = editSheetText(VARN, { parent: "Aster" });
+    expect(placed).toBe("---\nname: Varn\naliases: [the town]\nin: Aster\n# Its size\ntype: Town\n---\nNotes.\n");
+    expect(editSheetText(placed, { parent: "" })).toBe(VARN);
+    expect(editSheetText("---\ntype: Town\n---\n", { parent: "Aster" })).toBe("---\nin: Aster\ntype: Town\n---\n");
+  });
+
+  it("changes in place, keeping its comment", () => {
+    const text = "---\nname: Varn\ntype: Town\nin: Aster # the old kingdom\n---\n";
+    expect(editSheetText(text, { parent: "Lowmere" })).toBe("---\nname: Varn\ntype: Town\nin: Lowmere # the old kingdom\n---\n");
+    expect(editSheetText(text, { parent: "Aster" })).toBe(text);
+  });
+
+  it("is refused when the file keeps it in a form the sheet can't show", () => {
+    expect(() => editSheetText("---\nname: Varn\nin: [a, b]\n---\n", { parent: "Aster" })).toThrow("change it in the file");
+  });
+
+  it("is never a field the form writes", () => {
+    expect(editSheetText(VARN, { fields: [["in", "Aster"], ["type", "Town"]] })).toBe(VARN);
+  });
+
+  it("starts a new sheet when given", () => {
+    expect(newSheetText("Harbor Inn", "Lowmere")).toBe("---\nname: Harbor Inn\nin: Lowmere\n---\n");
+    expect(newSheetText("Harbor Inn", " ")).toBe("---\nname: Harbor Inn\n---\n");
+  });
+});

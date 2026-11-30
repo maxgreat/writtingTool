@@ -1,6 +1,8 @@
 /* The binder: project title, manuscript tree, sheet types, Trash; and the Projects view the title opens. */
 
 .binder {
+  /* Where a group's rows start their text: after a group row's chevron, icon and two gaps. */
+  --binder-nested-start: calc(var(--space-2) + 2 * var(--size-icon) + 2 * var(--space-1-5));
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -139,7 +141,62 @@
 .binder-row--nested,
 .binder .empty-note--nested,
 .binder .binder-error--nested {
-  padding-inline-start: calc(var(--space-2) + 2 * var(--size-icon) + 2 * var(--space-1-5));
+  padding-inline-start: var(--binder-nested-start);
+}
+
+/*
+ * Sheets inside sheets: each sheet's item (and a new sheet's name) has its
+ * level as --depth, and steps in by it, up to the last level tokens.css
+ * keeps room for. Its row, its message and the name typed in it start there.
+ */
+.binder-sheet {
+  --sheet-start: calc(
+    var(--binder-nested-start) + min(var(--depth), var(--tree-depth-max)) * var(--size-tree-indent)
+  );
+}
+
+.binder-sheet .binder-row--nested,
+.binder .binder-sheet .binder-error--nested {
+  padding-inline-start: var(--sheet-start);
+}
+
+.binder-sheet .binder-edit--nested {
+  --title-start: var(--sheet-start);
+}
+
+/*
+ * A sheet's chevron, which folds the sheets inside it: a button of its own,
+ * over the row's indent, so the name still opens the sheet. It ends where the
+ * name starts, its chevron in the column of a group's icon, and reaches back
+ * into the indent to be a control's size.
+ */
+.binder-sheet > .binder-item {
+  position: relative;
+}
+
+.binder-fold {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--sheet-start) - var(--size-control));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--size-control);
+  padding-block: 0;
+  padding-inline: 0 var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-muted);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.binder-fold:hover {
+  color: var(--color-text);
+}
+
+.binder-fold[aria-expanded="true"] .disclosure {
+  rotate: 90deg;
 }
 
 /* Chapters: title, then status and word count. */
@@ -281,7 +338,7 @@
 }
 
 .drop-line--nested {
-  inset-inline-start: calc(var(--space-2) + 2 * var(--size-icon) + 2 * var(--space-1-5));
+  inset-inline-start: var(--binder-nested-start);
 }
 
 /* A title typed in the binder: its text lines up with the rows' titles. */
@@ -295,7 +352,7 @@
 }
 
 .binder-edit--nested {
-  --title-start: calc(var(--space-2) + 2 * var(--size-icon) + 2 * var(--space-1-5));
+  --title-start: var(--binder-nested-start);
 }
 
 /* A part's input sits after the same chevron and folder as the part's row. */
@@ -323,7 +380,7 @@
   align-items: center;
   gap: var(--space-2);
   padding-block: var(--space-1);
-  padding-inline-start: calc(var(--space-2) + 2 * var(--size-icon) + 2 * var(--space-1-5));
+  padding-inline-start: var(--binder-nested-start);
 }
 
 .trash-text {

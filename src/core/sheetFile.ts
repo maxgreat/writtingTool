@@ -24,6 +24,8 @@ import {
 export interface SheetEdit {
   name?: string;
   aliases?: Alias[];
+  /** The name of the sheet it is part of, written as `in`; empty takes it out of any. */
+  parent?: string;
   /**
    * Every typed field the form shows, in order: a key left out is removed
    * from the header, and a field with an empty value is not written.
@@ -90,7 +92,7 @@ export function editSheetText(text: string, edit: SheetEdit): string {
   let head = header === null ? "" : text.slice(0, text.length - body.length);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
 
-  if (edit.name !== undefined || edit.aliases !== undefined || edit.fields !== undefined) {
+  if (edit.name !== undefined || edit.aliases !== undefined || edit.parent !== undefined || edit.fields !== undefined) {
     const doc = header === null ? new Document({}) : parseDocument(header);
     if (doc.errors.length > 0) throw new Error("This sheet's header could not be read. Fix it in the file first.");
     if (isEmptyHeader(doc.contents)) doc.contents = doc.createNode({});
@@ -119,6 +121,8 @@ export function editSheetText(text: string, edit: SheetEdit): string {
         doc.set("aliases", node);
       }
     }
+
+    if (edit.parent !== undefined) setParent(doc, edit.parent.trim());
 
     if (edit.fields !== undefined) {
       const map = doc.contents;
@@ -186,11 +190,47 @@ export function editSheetText(text: string, edit: SheetEdit): string {
   return head + notes;
 }
 
-/** The text of a new sheet: its name, and nothing else until the writer adds it. */
-export function newSheetText(name: string): string {
+/**
+ * Writes `in`, the sheet this one is part of, or takes it out when `parent`
+ * is empty. A new `in` goes after the name and other names, where it reads
+ * as part of who or what the sheet is; one already there keeps its place
+ * and comment.
+ */
+function setParent(doc: Document, parent: string): void {
+  const map = doc.contents;
+  if (!isMap(map)) return;
+  // A key read from the file is a node; one this edit just set is plain text.
+  const keyOf = (pair: (typeof map.items)[number]): unknown => (isScalar(pair.key) ? pair.key.value : pair.key);
+  const pairs = map.items.filter((pair) => keyOf(pair) === "in");
+  if (pairs.length > 1) throw new Error("The file has more than one entry called in, so change it in the file.");
+  const pair = pairs[0];
+  if (pair && pair.value !== null && !isFieldValue(pair.value)) {
+    throw new Error("The file keeps in in a form this sheet can’t show, so change it in the file.");
+  }
+  if (parent === "") {
+    if (pair) map.items.splice(map.items.indexOf(pair), 1);
+    return;
+  }
+  if (pair && isScalar(pair.value)) {
+    if (String(pair.value.value ?? "").trim() !== parent) pair.value.value = parent;
+    return;
+  }
+  if (pair) {
+    pair.value = doc.createNode(parent);
+    return;
+  }
+  const after = map.items.reduce(
+    (last, item, index) => (keyOf(item) === "name" || keyOf(item) === "aliases" ? index : last),
+    -1,
+  );
+  map.items.splice(after + 1, 0, doc.createPair("in", parent));
+}
+
+/** The text of a new sheet: its name, the sheet it is part of if any, and nothing else until the writer adds it. */
+export function newSheetText(name: string, parent = ""): string {
   const trimmed = name.trim();
   if (trimmed === "") throw new Error("A sheet needs a name.");
-  return editSheetText("", { name: trimmed });
+  return editSheetText("", parent.trim() === "" ? { name: trimmed } : { name: trimmed, parent });
 }
 
 /** Where a new sheet named `name` goes: sheets/<type>/<name>.md, numbered if the name is taken. */

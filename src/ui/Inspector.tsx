@@ -1,10 +1,11 @@
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ChapterDetails as Details } from "../core/binder";
 import type { NameIndex } from "../core/nameIndex";
 import type { IgnoredName, NameMatcher } from "../core/names";
 import type { Chapter, Project, Sheet } from "../core/project";
 import type { SheetEdit } from "../core/sheetFile";
+import { nestedSheets, sheetsInside, sheetTree, type SheetTree } from "../core/sheetTree";
 import type { NameSuggestions } from "../core/useNameSuggestions";
 import type { AppearancesSource } from "./AppearsIn";
 import { useBackLayer } from "./BackStack";
@@ -16,7 +17,7 @@ import { PossibleNames } from "./PossibleNames";
 import { SheetForm } from "./SheetForm";
 import { SheetMenuItems } from "./SheetMenu";
 import { SheetView } from "./SheetView";
-import { groupByType, namesFromCounts, sheetNoun, sheetSummary } from "./sheets";
+import { depthStyle, groupByType, holdRefusal, namesFromCounts, sheetNoun, sheetSummary } from "./sheets";
 import { Versions, type VersionSource } from "./Versions";
 
 /** The inspector's pages that list things: This chapter, and a type's sheets. */
@@ -49,8 +50,11 @@ export interface InspectorProps {
   onOpenChapter(id: string): void;
   /** Sets the open chapter's synopsis, status or point of view. Throws when project.json can't be written. */
   onChapterDetails(id: string, details: Details): void;
-  /** useProject's createSheet: resolves to the new sheet's id, or rejects with a message for the writer. */
-  onCreateSheet(kind: string, name: string): Promise<string>;
+  /**
+   * useProject's createSheet: resolves to the new sheet's id, or rejects with
+   * a message for the writer. With `parentId`, the sheet is made inside that one.
+   */
+  onCreateSheet(kind: string, name: string, parentId?: string): Promise<string>;
   /** useProject's updateSheet: saved like an edit. Throws, changing nothing, when the edit is refused. */
   onUpdateSheet(id: string, edit: SheetEdit): void;
   /**
@@ -75,10 +79,12 @@ export interface InspectorProps {
 /**
  * The right panel: a menu with This chapter and one entry per sheet type,
  * and the sheet of a clicked name, with the chapters it appears in and
- * Ignore here. A type's list makes new sheets; a sheet's Edit shows its
- * form, Done the sheet again. A sheet can be moved to the Trash from its
- * page or from its row's menu in the list. A chapter's details can be
- * edited, its possible names made into sheets, and its earlier versions
+ * Ignore here. A type's list shows its sheets as a tree and makes new
+ * sheets, at the top or inside another; a sheet's Edit shows its form, Done
+ * the sheet again. A sheet's page shows the sheet it is part of and the
+ * sheets inside it, each opening its own. A sheet can be moved to the Trash
+ * from its page or from its row's menu in the list. A chapter's details can
+ * be edited, its possible names made into sheets, and its earlier versions
  * restored.
  */
 export function Inspector({
@@ -110,6 +116,7 @@ export function Inspector({
   // A sheet whose header can't be read has no form: it says why instead.
   const editing = shown.kind === "sheet" && shown.editing === true && sheet !== null && sheet.editable;
   const headingId = useId();
+  const tree = useMemo(() => sheetTree(project.sheets), [project.sheets]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   /** A sheet just made: its form opens with the caret in its first field. */
@@ -238,6 +245,7 @@ export function Inspector({
           <SheetList
             key={`${project.root}\n${shown.folder}`}
             project={project}
+            tree={tree}
             folder={shown.folder}
             onOpenSheet={onOpenSheet}
             onCreate={onCreateSheet}
@@ -300,6 +308,8 @@ export function Inspector({
                 key={formKey}
                 sheet={sheet}
                 type={sheetType}
+                sheets={project.sheets}
+                tree={tree}
                 onChange={onUpdateSheet}
                 busy={busy}
               />
@@ -311,6 +321,7 @@ export function Inspector({
                 appearances={appearances}
                 occurrence={shown.occurrence}
                 ignoring={ignoring}
+                nesting={{ sheets: project.sheets, tree, types: project.sheetTypes, onOpenSheet }}
               />
             )}
           </>
@@ -447,9 +458,12 @@ function ChapterInfo({
 
 interface SheetListProps {
   project: Project;
+  /** Which sheet is in which (sheetTree, kept with the project's sheets). */
+  tree: SheetTree;
   folder: string;
   onOpenSheet(id: string): void;
-  onCreate(kind: string, name: string): Promise<string>;
+  /** Makes a sheet, inside the sheet `parentId` if given. */
+  onCreate(kind: string, name: string, parentId?: string): Promise<string>;
   /** A sheet was made: show its form. */
   onCreated(id: string): void;
   /** A row's Edit: its sheet's form. */
@@ -467,29 +481,34 @@ interface RowMenu {
 }
 
 /**
- * A type's sheets, and New character (or place, note, sheet) at the top,
- * which asks for the name in place: Enter makes the sheet, Escape cancels,
- * and a refusal shows below the name, which stays as typed. A row's menu
- * (right-click, long-press, or the menu key) offers Edit and Move to Trash.
+ * A type's sheets as a tree, each sheet followed by those inside it, one
+ * level in; and New character (or place, note, sheet) at the top, which asks
+ * for the name in place: Enter makes the sheet, Escape cancels, and a
+ * refusal shows below the name, which stays as typed. A row's menu
+ * (right-click, long-press, or the menu key) offers Edit, New place in Aster
+ * (which asks for the name the same way, under that sheet) and Move to Trash.
  */
-function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, onTrash, busy }: SheetListProps) {
+function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, onEdit, onTrash, busy }: SheetListProps) {
   const type = project.sheetTypes.find((t) => t.folder === folder);
-  const sheets = project.sheets.filter((s) => s.kind === folder);
+  const rows = nestedSheets(project.sheets, folder, tree);
   const label = type?.label ?? folder;
   const noun = sheetNoun(folder);
 
   /** The new sheet's name being typed; null while New shows. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** The sheet the new one goes in, under whose row its name is typed; null for the top of the list. */
+  const [draftIn, setDraftIn] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [menu, setMenu] = useState<RowMenu | null>(null);
-  /** The sheet whose row is moving it to the Trash, and why the last move failed. */
+  /** The sheet whose row is moving it to the Trash, and why the last move (or New … in it) failed. */
   const [trashing, setTrashing] = useState<string | null>(null);
   const [rowFailure, setRowFailure] = useState<{ id: string; message: string } | null>(null);
   const locked = busy || creating || trashing !== null;
   const errorId = useId();
   const rowErrorId = useId();
   const newRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   /** Set once a row's sheet is in the Trash: the sheets to give focus to, in order, else New. */
   const landOn = useRef<string[] | null>(null);
@@ -502,24 +521,43 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
     };
   }, []);
 
-  /** Set by Escape: focus goes back to New once it is on screen again. */
-  const backToNew = useRef(false);
+  /**
+   * Set by Escape or Back: focus goes back, once the name is gone, to where
+   * it was asked for: New, or the row of the sheet it was to be in.
+   */
+  const backTo = useRef<{ parent: string | null } | null>(null);
   useEffect(() => {
-    if (draft !== null || !backToNew.current) return;
-    backToNew.current = false;
-    newRef.current?.focus();
+    const back = backTo.current;
+    if (draft !== null || back === null) return;
+    backTo.current = null;
+    (back.parent === null ? newRef.current : rowRefs.current.get(back.parent))?.focus();
   }, [draft]);
 
   const close = () => {
     setDraft(null);
+    setDraftIn(null);
     setFailure(null);
   };
 
+  const cancel = () => {
+    backTo.current = { parent: draftIn };
+    close();
+  };
+
+  /** Set when the name went because the sheet it was typed under did: focus that was in it goes to New. */
+  const [orphaned, setOrphaned] = useState(false);
+
+  // The sheet the name was being typed under is gone (moved to the Trash, read again from disk), and its
+  // field with it: so is the name, or Back would be spent on a field no one sees, the empty list wouldn't
+  // say so, and the name would come back with the sheet.
+  if (draftIn !== null && !project.sheets.some((s) => s.id === draftIn)) {
+    close();
+    setOrphaned(true);
+  }
+
   // A phone's Back cancels the new sheet's name, as Escape does.
   useBackLayer(draft !== null, () => {
-    if (creating) return;
-    backToNew.current = true;
-    close();
+    if (!creating) cancel();
   });
 
   // Focus left with the row of the sheet now in the Trash: the next row takes it, else the one before, else New.
@@ -531,6 +569,14 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
     const target = ids.map((id) => rowRefs.current.get(id)).find((row) => row !== undefined) ?? newRef.current;
     target?.focus();
   });
+
+  // The name's field went with its sheet: if focus was in it, New takes it. A move to the Trash
+  // from this list puts focus on a row itself, once it is done.
+  useEffect(() => {
+    if (!orphaned) return;
+    setOrphaned(false);
+    if (trashing === null && focusLost()) newRef.current?.focus();
+  }, [orphaned, trashing]);
 
   /** Right-click, long-press on touch, or the keyboard's menu key, on a row. */
   const openMenu = (event: MouseEvent<HTMLButtonElement>, id: string) => {
@@ -546,11 +592,16 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
     setMenu(null);
   };
 
+  /**
+   * A row's Move to Trash. Once its row is gone, focus goes to the next row
+   * as the tree lists them, else the one before, else New. The sheets inside
+   * it stay, at the top of the list, so the next row is often the first of those.
+   */
   const trash = async (id: string) => {
     closeMenu();
     if (locked) return;
-    const at = sheets.findIndex((s) => s.id === id);
-    const nearby = [sheets[at + 1], sheets[at - 1]].filter((s) => s !== undefined).map((s) => s.id);
+    const at = rows.findIndex((row) => row.sheet.id === id);
+    const nearby = [rows[at + 1], rows[at - 1]].filter((row) => row !== undefined).map((row) => row.sheet.id);
     setTrashing(id);
     setRowFailure(null);
     try {
@@ -563,14 +614,38 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
     }
   };
 
-  const menuSheet = menu ? sheets.find((s) => s.id === menu.id) : undefined;
+  /**
+   * A row's New place in Aster: the name is asked for under that row. One
+   * already being typed there keeps its text. A sheet whose name another of
+   * its type shares can't hold one: the reason shows under its row.
+   */
+  const newIn = (id: string) => {
+    closeMenu();
+    const parent = rows.find((row) => row.sheet.id === id)?.sheet;
+    if (locked || !parent) return;
+    const refusal = holdRefusal(project.sheets, parent);
+    if (refusal !== null) {
+      setRowFailure({ id, message: refusal });
+      return;
+    }
+    if (draft !== null && draftIn === id) {
+      inputRef.current?.focus();
+      return;
+    }
+    setRowFailure(null);
+    setFailure(null);
+    setDraftIn(id);
+    setDraft("");
+  };
+
+  const menuRow = menu ? rows.find((row) => row.sheet.id === menu.id) : undefined;
 
   const create = async () => {
     if (draft === null || locked) return;
     setCreating(true);
     setFailure(null);
     try {
-      const id = await onCreate(folder, draft);
+      const id = draftIn === null ? await onCreate(folder, draft) : await onCreate(folder, draft, draftIn);
       // The list may be gone by now (another tab, another project): the sheet is made all the same.
       if (live.current) onCreated(id);
     } catch (error) {
@@ -580,105 +655,125 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
     }
   };
 
+  /** The new sheet's name, with the reason it was refused: at the top of the list, or under the sheet it goes in. */
+  const nameField = (parentName: string | null) => (
+    <div className="new-sheet">
+      <input
+        ref={inputRef}
+        className="input"
+        value={draft ?? ""}
+        aria-label={`Name of the new ${noun}${parentName === null ? "" : ` in ${parentName}`}`}
+        placeholder="Name"
+        readOnly={locked}
+        aria-busy={creating}
+        aria-invalid={failure !== null}
+        aria-describedby={failure !== null ? errorId : undefined}
+        enterKeyHint="done"
+        autoComplete="off"
+        spellCheck={false}
+        autoFocus
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setFailure(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void create();
+          } else if (event.key === "Escape") {
+            // Handled here, so the phone layout doesn't also close the inspector.
+            event.preventDefault();
+            event.stopPropagation();
+            if (!creating) cancel();
+          }
+        }}
+        onBlur={() => {
+          // Leaving an empty name drops it; a typed one waits for Enter.
+          if (!creating && (draft ?? "").trim() === "") close();
+        }}
+      />
+      {failure !== null && (
+        <p id={errorId} className="inline-error" role="alert">
+          {failure}
+        </p>
+      )}
+    </div>
+  );
+
+  const sheetRow = (sheet: Sheet, depth: number): ReactNode => {
+    const { field } = sheetSummary(sheet);
+    const failed = rowFailure?.id === sheet.id;
+    const children = tree.children.get(sheet.id) ?? [];
+    const naming = draft !== null && draftIn === sheet.id;
+    return (
+      <li key={sheet.id} className="sheet-branch" style={depthStyle(depth)}>
+        <button
+          ref={(el) => {
+            if (el) rowRefs.current.set(sheet.id, el);
+            else rowRefs.current.delete(sheet.id);
+          }}
+          type="button"
+          className={cx("list-row list-row--stacked", menu?.id === sheet.id && "is-menu-open")}
+          aria-busy={trashing === sheet.id || undefined}
+          aria-describedby={failed ? rowErrorId : undefined}
+          onClick={() => onOpenSheet(sheet.id)}
+          onContextMenu={(event) => openMenu(event, sheet.id)}
+        >
+          <span className="list-row-title">{sheet.name}</span>
+          {field && <span className="muted">{field[1]}</span>}
+        </button>
+        {failed && (
+          <p id={rowErrorId} className="inline-error" role="alert">
+            {rowFailure.message}
+          </p>
+        )}
+        {(children.length > 0 || naming) && (
+          <ul>
+            {naming && (
+              <li key="new" className="sheet-branch" style={depthStyle(depth + 1)}>
+                {nameField(sheet.name)}
+              </li>
+            )}
+            {children.map((child) => sheetRow(child, depth + 1))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
   return (
     <section className="sheet-list" aria-label={label} aria-busy={creating || trashing !== null}>
-      {draft === null ? (
+      {draft === null || draftIn !== null ? (
         <button
           ref={newRef}
           type="button"
           className="btn btn--quiet add-button"
           disabled={busy}
-          onClick={() => setDraft("")}
+          onClick={() => {
+            setDraftIn(null);
+            setFailure(null);
+            setDraft("");
+          }}
         >
           <Plus aria-hidden />
           New {noun}
         </button>
       ) : (
-        <div className="new-sheet">
-          <input
-            className="input"
-            value={draft}
-            aria-label={`Name of the new ${noun}`}
-            placeholder="Name"
-            readOnly={locked}
-            aria-busy={creating}
-            aria-invalid={failure !== null}
-            aria-describedby={failure !== null ? errorId : undefined}
-            enterKeyHint="done"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setFailure(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void create();
-              } else if (event.key === "Escape") {
-                // Handled here, so the phone layout doesn't also close the inspector.
-                event.preventDefault();
-                event.stopPropagation();
-                if (creating) return;
-                backToNew.current = true;
-                close();
-              }
-            }}
-            onBlur={() => {
-              // Leaving an empty name drops it; a typed one waits for Enter.
-              if (!creating && draft.trim() === "") close();
-            }}
-          />
-          {failure !== null && (
-            <p id={errorId} className="inline-error" role="alert">
-              {failure}
-            </p>
-          )}
-        </div>
+        nameField(null)
       )}
 
-      {sheets.length === 0 ? (
+      {rows.length === 0 ? (
         draft === null && <p className="empty-note">No {label.toLowerCase()} yet.</p>
       ) : (
-        <ul>
-          {sheets.map((sheet) => {
-            const { field } = sheetSummary(sheet);
-            const failed = rowFailure?.id === sheet.id;
-            return (
-              <li key={sheet.id}>
-                <button
-                  ref={(el) => {
-                    if (el) rowRefs.current.set(sheet.id, el);
-                    else rowRefs.current.delete(sheet.id);
-                  }}
-                  type="button"
-                  className={cx("list-row list-row--stacked", menu?.id === sheet.id && "is-menu-open")}
-                  aria-busy={trashing === sheet.id || undefined}
-                  aria-describedby={failed ? rowErrorId : undefined}
-                  onClick={() => onOpenSheet(sheet.id)}
-                  onContextMenu={(event) => openMenu(event, sheet.id)}
-                >
-                  <span className="list-row-title">{sheet.name}</span>
-                  {field && <span className="muted">{field[1]}</span>}
-                </button>
-                {failed && (
-                  <p id={rowErrorId} className="inline-error" role="alert">
-                    {rowFailure.message}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <ul>{rows.filter((row) => row.depth === 0).map((row) => sheetRow(row.sheet, 0))}</ul>
       )}
 
-      {menu && menuSheet && (
+      {menu && menuRow && (
         <Popover
           anchor={menu.anchor}
           role="menu"
-          label={menuSheet.name}
+          label={menuRow.sheet.name}
           autoFocus
           onClose={(reason) => {
             setMenu(null);
@@ -686,10 +781,13 @@ function SheetList({ project, folder, onOpenSheet, onCreate, onCreated, onEdit, 
           }}
         >
           <SheetMenuItems
+            sheet={menuRow.sheet}
+            inside={sheetsInside(menu.id, tree).size}
             onEdit={() => {
               closeMenu();
               onEdit(menu.id);
             }}
+            onNewInside={() => newIn(menu.id)}
             onTrash={() => void trash(menu.id)}
           />
         </Popover>

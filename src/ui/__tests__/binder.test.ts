@@ -586,11 +586,15 @@ describe("a sheet's menu", () => {
     [...container.querySelectorAll<HTMLElement>("[data-sheet-row]")].find((r) => r.dataset.sheetRow === id)!;
   const sheetButton = (id: string) => sheetItem(id).querySelector<HTMLElement>(".binder-row")!;
 
-  it("opens on right-click with Edit, then Move to Trash after a gap", async () => {
+  it("opens on right-click with Edit and a new sheet in it, then Move to Trash after a gap", async () => {
     await render({ project: withSheets([ARNO, ELENA, VARN]) });
     await rightClick(sheetItem(ELENA));
     expect(menu()?.getAttribute("aria-label")).toBe("Elena Voss");
-    expect(menuItems().map((item) => item.textContent)).toEqual(["Edit", "Move to Trash"]);
+    expect(menuItems().map((item) => item.textContent)).toEqual([
+      "Edit",
+      "New character in Elena Voss",
+      "Move to Trash",
+    ]);
     expect(menuItem("Move to Trash")?.previousElementSibling?.className).toBe("popover-gap");
     expect(document.activeElement).toBe(menuItem("Edit"));
     expect(sheetItem(ELENA).classList.contains("is-menu-open")).toBe(true);
@@ -607,7 +611,7 @@ describe("a sheet's menu", () => {
     expect(sheetItem(VARN).contains(more)).toBe(true);
     await click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(menuItems().map((item) => item.textContent)).toEqual(["Edit", "Move to Trash"]);
+    expect(menuItems().map((item) => item.textContent)).toEqual(["Edit", "New place in Varn", "Move to Trash"]);
     await click(more);
     expect(menu()).toBeNull();
   });

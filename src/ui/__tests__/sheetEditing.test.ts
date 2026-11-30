@@ -856,12 +856,16 @@ describe("moving a sheet to the Trash", () => {
   });
 
   describe("from its row in the type's list", () => {
-    it("right-click offers Edit and Move to Trash; Move to Trash keeps the list, focus on the row before", async () => {
+    it("right-click offers Edit, a new sheet in it and Move to Trash; Move to Trash keeps the list, focus on the row before", async () => {
       await mountWorkspace({ isPhone: false });
       await click(inInspector("Characters")!);
       await rightClick(listRow("Elena Voss")!);
       expect(menu()?.getAttribute("aria-label")).toBe("Elena Voss");
-      expect(menuItems().map((item) => item.textContent)).toEqual(["Edit", "Move to Trash"]);
+      expect(menuItems().map((item) => item.textContent)).toEqual([
+        "Edit",
+        "New character in Elena Voss",
+        "Move to Trash",
+      ]);
       expect(document.activeElement).toBe(menuItem("Edit"));
       expect(listRow("Elena Voss")?.classList.contains("is-menu-open")).toBe(true);
 

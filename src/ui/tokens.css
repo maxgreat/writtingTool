@@ -96,6 +96,13 @@
   --size-swipe-distance: 32px;
   /* Android's selection handles hang about this far below a selection: Add as name sits past them. */
   --size-selection-handle: 28px;
+  /*
+   * Sheets inside sheets, in the binder and a type's list: each level steps in by a disclosure and its
+   * gap, so a sheet's own chevron sits under the name of the sheet it is in. Rows deeper than the last
+   * level keep its indent, so names still have room in a phone's panel.
+   */
+  --size-tree-indent: calc(var(--size-icon) + var(--space-1-5));
+  --tree-depth-max: 3;
   --size-card: 18rem;
   /* A text field sharing its line with other controls keeps this width; in a narrower panel they wrap below it. */
   --size-input-min: 8rem;

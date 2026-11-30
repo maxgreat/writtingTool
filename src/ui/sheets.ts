@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react";
 import type { Sheet, SheetType } from "../core/project";
+import { canHoldSheets, type LostLink, type SheetTree } from "../core/sheetTree";
 
 /** "first_name" or "first-name" becomes "First name". */
 export function fieldLabel(key: string): string {
@@ -30,6 +32,39 @@ export function sheetNoun(folder: string): string {
 export function newSheetLabel(type: SheetType): string {
   const noun = sheetNoun(type.folder);
   return NOUNS.has(type.folder) ? `New ${noun}` : `New ${noun} in ${type.label}`;
+}
+
+/** A sheet's menu action for a sheet inside it: "New place in Aster", "New sheet in Kell" for types without their own word. */
+export function newSheetInLabel(sheet: Sheet): string {
+  return `New ${sheetNoun(sheet.kind)} in ${sheet.name}`;
+}
+
+/**
+ * Why no sheet can be made in this one, if none can: another sheet of its
+ * type has its name, so the new sheet's `in` couldn't say which it is in.
+ * In useProject's createSheet's words, so asking first says what making it
+ * would have said, before any name is typed.
+ */
+export function holdRefusal(sheets: Sheet[], sheet: Sheet): string | null {
+  if (canHoldSheets(sheets, sheet)) return null;
+  return `More than one sheet is called ${sheet.name}. Give them different names first.`;
+}
+
+const LOST_WORDS: Record<LostLink, string> = { missing: "not found", ambiguous: "more than one", circle: "circular" };
+
+/**
+ * Why a sheet's `in` finds no sheet, in the words its page and form show
+ * after the name the file gives (see sheetTree's LostLink). Null when the
+ * sheet has no `in`, or it finds its sheet.
+ */
+export function lostParent(sheet: Sheet, tree: SheetTree): string | null {
+  const why = tree.lost.get(sheet.id);
+  return why === undefined ? null : LOST_WORDS[why];
+}
+
+/** A sheet's level among sheets inside sheets, for the stylesheets' indent (see --size-tree-indent). */
+export function depthStyle(depth: number): CSSProperties {
+  return { "--depth": depth } as CSSProperties;
 }
 
 /**

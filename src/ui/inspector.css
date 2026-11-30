@@ -53,6 +53,7 @@
 .names-found,
 .possible-names,
 .sheet-appearances,
+.sheet-inside,
 .sheet-ignored,
 .versions {
   display: flex;
@@ -221,6 +222,25 @@
 /* While its sheet is moving to the Trash, the row waits, dimmed. */
 .sheet-list .list-row[aria-busy="true"] {
   color: var(--color-text-muted);
+}
+
+/*
+ * Sheets inside sheets: each item has its level as --depth, and steps in by
+ * it, up to the last level tokens.css keeps room for. The row's text, its
+ * message and a new sheet's name typed under it start there; the row's
+ * hover still reaches the list's edge.
+ */
+.sheet-branch {
+  --branch-indent: calc(min(var(--depth), var(--tree-depth-max)) * var(--size-tree-indent));
+}
+
+.sheet-branch > .list-row {
+  padding-inline-start: calc(var(--space-2) + var(--branch-indent));
+}
+
+.sheet-branch > .inline-error,
+.sheet-branch > .new-sheet {
+  margin-inline-start: var(--branch-indent);
 }
 
 /* New character, Add another name, Add a field: quiet, pulled out by their padding so the plus starts at the content's edge. */
@@ -528,8 +548,30 @@
   margin-top: calc(var(--space-2) * -1);
 }
 
-.sheet-aliases {
+.sheet-aliases,
+.sheet-parent {
   margin-top: calc(var(--space-3) * -1);
+}
+
+/*
+ * Part of's name, which opens that sheet: underlined, in the text's colour,
+ * as a link is. Its padding gives a taller target, and the margin taken back
+ * keeps the line as tall as the text around it.
+ */
+.sheet-link {
+  margin-block: calc(var(--space-1) * -1);
+  padding: var(--space-1) 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: var(--name-underline-offset);
+  transition: text-decoration-thickness var(--duration-fast) var(--ease-standard);
+}
+
+.sheet-link:hover {
+  text-decoration-thickness: var(--size-underline);
 }
 
 .sheet-notes {
