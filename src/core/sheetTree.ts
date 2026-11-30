@@ -160,6 +160,22 @@ export function parentEdit(sheets: Sheet[], id: string, parentId: string | null)
   return { parent: parent.name };
 }
 
+/**
+ * Whether dropping sheet `id` on `into` (another sheet, or null for the top
+ * of its type) moves it: `into` is of its type, is neither the sheet nor one
+ * inside it, can hold sheets, and is not where the sheet already is.
+ */
+export function canMoveSheet(sheets: Sheet[], tree: SheetTree, id: string, into: string | null): boolean {
+  const sheet = sheets.find((s) => s.id === id);
+  if (!sheet) return false;
+  if (into === (tree.parent.get(id)?.id ?? null)) return false;
+  if (into === null) return true;
+  const target = sheets.find((s) => s.id === into);
+  if (!target || target.kind !== sheet.kind || target.id === id) return false;
+  if (sheetsInside(id, tree).has(target.id)) return false;
+  return canHoldSheets(sheets, target);
+}
+
 /** Whether a link to `parent` by its name finds it: no other sheet of its type is called that. */
 export function canHoldSheets(sheets: Sheet[], parent: Sheet): boolean {
   const found = named(

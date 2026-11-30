@@ -243,6 +243,37 @@
   margin-inline-start: var(--branch-indent);
 }
 
+/*
+ * A group: a folder before its name, quiet, as in the binder. A level steps
+ * in by an icon and its gap, so the names inside line up with the group's,
+ * and so does its first field under it.
+ */
+.list-row-folder {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  max-width: 100%;
+}
+
+.list-row-folder .lucide {
+  color: var(--color-text-muted);
+}
+
+.list-row--stacked .list-row-folder .list-row-title {
+  flex: 0 1 auto;
+}
+
+.list-row--folder > .muted {
+  padding-inline-start: var(--size-tree-indent);
+}
+
+/* New character and New group, side by side, wrapping in a narrow panel. */
+.sheet-list-add {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
 /* New character, Add another name, Add a field: quiet, pulled out by their padding so the plus starts at the content's edge. */
 .add-button {
   align-self: flex-start;

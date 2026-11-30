@@ -460,6 +460,12 @@ describe("a sheet's form", () => {
     await type(name, "aliases");
     await press(name, "Enter");
     expect(alert()).toBe("Other names go under Also called.");
+    await type(name, "in");
+    await press(name, "Enter");
+    expect(alert()).toBe("The sheet it is part of goes under Part of.");
+    await type(name, "Group");
+    await press(name, "Enter");
+    expect(alert()).toBe("In a sheet’s file, group only marks a group. Give the field another name.");
     await type(name, "role");
     await press(name, "Enter");
     expect(alert()).toBe("There is already a Role field.");
@@ -717,7 +723,11 @@ describe("a sheet made in the binder", () => {
   const inspector = () => container.querySelector<HTMLElement>(".panel--inspector")!;
 
   async function makeInBinder(name: string) {
-    await click(binder().querySelector<HTMLButtonElement>('button[aria-label="New character"]')!);
+    await click(binder().querySelector<HTMLButtonElement>('button[aria-label="New character or group"]')!);
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (el) => el.textContent === "New character",
+    );
+    await click(item!);
     const field = binder().querySelector<HTMLInputElement>('input[aria-label="Name of the new character"]')!;
     expect(document.activeElement).toBe(field);
     await type(field, name);

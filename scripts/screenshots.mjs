@@ -19,7 +19,10 @@ const outDir = join(root, "docs", "screenshots");
 const DESKTOP = { viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 };
 const PHONE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
-/** Each scene is one file: a window size, a colour scheme, and what to click first. */
+/**
+ * Each scene is one file: a window size, a colour scheme, and what to click first. `keepPointer` leaves the
+ * pointer where the scene put it (a drag in progress), instead of moving it out of the way before the shot.
+ */
 const SCENES = [
   { name: "desktop", ...DESKTOP, colorScheme: "light" },
   { name: "desktop-dark", ...DESKTOP, colorScheme: "dark" },
@@ -225,10 +228,42 @@ const SCENES = [
     ...DESKTOP,
     colorScheme: "light",
     setup: async (page) => {
-      // A new character's name, typed in place at the top of the binder's Characters group after its New
-      // button (Enter would make the sheet and open its form in the inspector).
-      await page.getByRole("navigation", { name: "Binder" }).getByRole("button", { name: "New character", exact: true }).click();
+      // A new character's name, typed in place at the top of the binder's Characters group after New character
+      // in the menu of its + (Enter would make the sheet and open its form in the inspector).
+      await sheetTypeAdd(page, "New character or group").click();
+      await page.getByRole("menuitem", { name: "New character", exact: true }).click();
       await page.keyboard.type("Mira Holt");
+    },
+  },
+  {
+    name: "desktop-sheet-add-menu",
+    ...DESKTOP,
+    colorScheme: "light",
+    setup: async (page) => {
+      // The + at the end of the binder's Characters row, pressed: its menu offers New character and New group,
+      // each of which asks for the name in place.
+      await sheetTypeAdd(page, "New character or group").click();
+      await page.getByRole("menu", { name: "Add to Characters" }).waitFor();
+    },
+  },
+  {
+    name: "desktop-sheet-drag",
+    ...DESKTOP,
+    colorScheme: "light",
+    keepPointer: true,
+    setup: async (page) => {
+      // Elena Voss dragged with the mouse onto the Ferrymen of the Sel, a group, the button still held: the
+      // group's row is outlined as where she would go, and her own row stays behind, faded. Letting go would put
+      // her inside it; Escape would cancel.
+      // The mouse goes by coordinates, so both rows (one above the other) are scrolled into view first.
+      await sheetRow(page, "Ferrymen of the Sel").scrollIntoViewIfNeeded();
+      const from = await sheetRow(page, "Elena Voss").locator(".binder-row").boundingBox();
+      const to = await sheetRow(page, "Ferrymen of the Sel").locator(".binder-row").boundingBox();
+      if (!from || !to) throw new Error("Elena Voss or the Ferrymen of the Sel is not in the binder.");
+      await page.mouse.move(from.x + from.width / 3, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 3, to.y + to.height / 2, { steps: 8 });
+      await page.locator(".binder-item.is-drop-target").waitFor();
     },
   },
   {
@@ -408,6 +443,11 @@ function sheetRow(page, name) {
   return page.locator("[data-sheet-row]").filter({ has: page.locator(".binder-row-title", { hasText: name }) });
 }
 
+/** The + on a sheet type's row in the binder, by its label ("New character or group"). */
+function sheetTypeAdd(page, label) {
+  return page.getByRole("navigation", { name: "Binder" }).getByRole("button", { name: label, exact: true });
+}
+
 /** One of the inspector's sections: This chapter, or a sheet type. */
 function inspectorTab(page, label) {
   return page.getByRole("navigation", { name: "Inspector sections" }).getByRole("button", { name: label });
@@ -465,7 +505,7 @@ function findBrowser() {
 }
 
 async function shoot(browser, url, scene) {
-  const { name, setup, ...options } = scene;
+  const { name, setup, keepPointer, ...options } = scene;
   const context = await browser.newContext({ ...options, reducedMotion: "reduce" });
   try {
     const page = await context.newPage();
@@ -474,7 +514,7 @@ async function shoot(browser, url, scene) {
     await page.addStyleTag({ content: STEADY_CSS });
     if (setup) await setup(page);
     await page.evaluate(() => document.fonts.ready);
-    await page.mouse.move(0, options.viewport.height - 1);
+    if (!keepPointer) await page.mouse.move(0, options.viewport.height - 1);
     const file = join(outDir, `${name}.png`);
     await page.screenshot({ path: file });
     console.log(`screenshots: ${file.slice(root.length + 1)}`);

@@ -148,20 +148,38 @@
  * Sheets inside sheets: each sheet's item (and a new sheet's name) has its
  * level as --depth, and steps in by it, up to the last level tokens.css
  * keeps room for. Its row, its message and the name typed in it start there.
+ * An open group with nothing inside says so one level in, where its first
+ * sheet's name would be: the note has that level as its own --depth.
  */
-.binder-sheet {
+.binder-sheet,
+.binder-sheet-empty {
   --sheet-start: calc(
     var(--binder-nested-start) + min(var(--depth), var(--tree-depth-max)) * var(--size-tree-indent)
   );
 }
 
 .binder-sheet .binder-row--nested,
-.binder .binder-sheet .binder-error--nested {
+.binder .binder-sheet .binder-error--nested,
+.binder .binder-sheet-empty {
   padding-inline-start: var(--sheet-start);
 }
 
 .binder-sheet .binder-edit--nested {
   --title-start: var(--sheet-start);
+}
+
+/*
+ * A group: a folder before its name, quiet as a part's. A level steps in by
+ * an icon and its gap, so the names of the sheets inside line up with the
+ * group's.
+ */
+.binder-row--folder > .lucide {
+  color: var(--color-text-muted);
+}
+
+/* A new group's name comes after the folder its row will have, where the group's name will be. */
+.binder-sheet .binder-edit--group {
+  padding-inline-start: var(--sheet-start);
 }
 
 /*
@@ -273,7 +291,7 @@
   background: transparent;
 }
 
-/* A chapter's, part's or sheet's More button, a sheet type's New button. */
+/* A chapter's, part's or sheet's More button, a sheet type's add button. */
 .binder-action {
   color: var(--color-text-muted);
   transition:
@@ -288,8 +306,8 @@
 
 /*
  * With a mouse, the More button shows on hover or focus; on touch it is
- * always there. A sheet type's New button always shows: it is where sheets
- * are added.
+ * always there. A sheet type's add button always shows: it is where sheets
+ * and groups are added.
  */
 @media (hover: hover) and (pointer: fine) {
   .binder-more {
@@ -303,7 +321,10 @@
   }
 }
 
-/* Dragging: the row stays as a ghost, and the landing place is a line or the part it goes into. */
+/*
+ * Dragging: the row stays as a ghost, and the landing place is a line, or
+ * the part, sheet or sheet type's row it goes into.
+ */
 .binder.is-dragging,
 .binder.is-dragging button {
   cursor: grabbing;
@@ -360,11 +381,13 @@
   padding-inline-start: var(--space-2);
 }
 
-.binder-edit--part .lucide {
+.binder-edit--part .lucide,
+.binder-edit--group .lucide {
   color: var(--color-text-muted);
 }
 
-.binder-edit--part .binder-input {
+.binder-edit--part .binder-input,
+.binder-edit--group .binder-input {
   margin-inline-start: calc((var(--space-1-5) + var(--size-hairline)) * -1);
 }
 

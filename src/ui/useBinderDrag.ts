@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import type { BinderItem } from "../core/project";
+import type { BinderItem, Sheet } from "../core/project";
+import { canMoveSheet, type SheetTree } from "../core/sheetTree";
 import { dropMove, findDrop, type DragItem, type DropMark, type Move, type RowBox } from "./binderModel";
 import { useBackLayer } from "./BackStack";
 import { tokenPx } from "./dom";
@@ -8,26 +9,32 @@ import { tokenPx } from "./dom";
 const AUTOSCROLL_MAX_PX = 12;
 
 /** A drag under way: what is dragged, and where it would land (null: nowhere, or where it already is). */
-export interface BinderDrag {
-  item: DragItem;
-  mark: DropMark | null;
+export interface BinderDrag<TItem, TMark> {
+  item: TItem;
+  mark: TMark | null;
 }
 
-export interface BinderDragOptions {
-  binder: BinderItem[];
+/** Where a dragged item would land: the move to make, and how the landing place shows. */
+export interface Landing<TMove, TMark> {
+  move: TMove;
+  mark: TMark;
+}
+
+export interface BinderDragOptions<TItem, TMove, TMark> {
   /** False while the binder is busy or a title is being typed: no drag starts. */
   enabled: boolean;
-  /**
-   * The manuscript list. Its rows carry `data-drag-row` ("chapter", "part"
-   * or "empty"), `data-drag-id`, `data-drag-part` and, on part rows,
-   * `data-drag-open`; marks are in its coordinates.
-   */
+  /** The list the dragged rows are in: the panel that scrolls it scrolls near its edges during a drag. */
   container: RefObject<HTMLElement | null>;
-  onDrop(item: DragItem, move: Move): void;
+  /**
+   * Where `item` would land with the pointer at (x, y) in the window, and how
+   * that shows; null for nowhere, or where it already is.
+   */
+  locate(item: TItem, x: number, y: number): Landing<TMove, TMark> | null;
+  onDrop(item: TItem, move: TMove): void;
 }
 
-interface Session {
-  item: DragItem;
+interface Session<TItem, TMove> {
+  item: TItem;
   pointerId: number;
   startX: number;
   startY: number;
@@ -36,7 +43,7 @@ interface Session {
   started: boolean;
   /** Escape was pressed: nothing lands, but the press still ends the drag. */
   cancelled: boolean;
-  move: Move | null;
+  move: TMove | null;
   /** The mark on screen, as a string, so an unchanged one doesn't render again. */
   shown: string | null;
   scroller: HTMLElement | null;
@@ -72,14 +79,93 @@ function measureRows(container: HTMLElement): { origin: DOMRect; rows: RowBox[] 
 }
 
 /**
- * Drag to reorder the binder with a mouse or pen. A drag starts once the
- * pointer has moved a few pixels with the button held, so a click stays a
- * click; Escape or Android's Back cancels it, and the click that ends a
- * drag is swallowed. Touch has no drag: the row menu's Move up, Move down
- * and Move to do it.
+ * Where a chapter or part dragged over the manuscript list `container` lands
+ * (see findDrop). Its rows carry `data-drag-row` ("chapter", "part" or
+ * "empty"), `data-drag-id`, `data-drag-part` and, on part rows,
+ * `data-drag-open`; marks are in its coordinates.
  */
-export function useBinderDrag(options: BinderDragOptions) {
-  const [drag, setDrag] = useState<BinderDrag | null>(null);
+export function manuscriptLanding(
+  container: HTMLElement | null,
+  binder: BinderItem[],
+  item: DragItem,
+  x: number,
+  y: number,
+): Landing<Move, DropMark> | null {
+  if (!container) return null;
+  const { origin, rows } = measureRows(container);
+  // A little room above and below the list still counts, so its first and last gaps are easy to reach.
+  const slack = tokenPx("--space-5");
+  const inside = x >= origin.left && x <= origin.right && y >= origin.top - slack && y <= origin.bottom + slack;
+  if (!inside) return null;
+  const found = findDrop(binder, rows, item, y - origin.top);
+  const move = found ? dropMove(binder, item, found.drop) : null;
+  return found && move ? { move, mark: found.mark } : null;
+}
+
+/** A sheet being dragged in the binder, and its type. */
+export interface SheetDragItem {
+  id: string;
+  kind: string;
+}
+
+/** Where a dropped sheet goes: inside the sheet `into` (an id), or to the top of its type (null). */
+export interface SheetMove {
+  into: string | null;
+}
+
+/** What shows where a sheet would land: the row of the sheet it goes in, or of its type for the top. */
+export type SheetMark = { sheet: string } | { type: string };
+
+/**
+ * Where a sheet dragged over the binder's sheets (in `container`) lands.
+ * Sheets have no order of their own, so there is no line between rows: a
+ * sheet goes into the sheet whose row (or empty group's note) is under the
+ * pointer, which carries its id as `data-sheet-drop`, or to the top of its
+ * type over its type's row, which carries the type's folder as
+ * `data-sheet-type`. Only a drop that changes something counts
+ * (canMoveSheet): never into another type, itself, a sheet inside it, a
+ * sheet whose name another shares, or where it already is. Nor does a row
+ * scrolled out of the panel: with the pointer past the panel's edge (over
+ * the bar above or below it), the sheet lands nowhere.
+ */
+export function sheetLanding(
+  container: HTMLElement | null,
+  sheets: Sheet[],
+  tree: SheetTree,
+  item: SheetDragItem,
+  x: number,
+  y: number,
+): Landing<SheetMove, SheetMark> | null {
+  if (!container) return null;
+  // Rows scrolled out of the panel, under its top or bottom edge, are not drop places.
+  const view = scrollParent(container)?.getBoundingClientRect();
+  if (view && (x < view.left || x > view.right || y < view.top || y >= view.bottom)) return null;
+  for (const el of container.querySelectorAll<HTMLElement>("[data-sheet-drop], [data-sheet-type]")) {
+    const rect = el.getBoundingClientRect();
+    // Rows in folded lists have no height.
+    if (rect.height === 0 || x < rect.left || x > rect.right || y < rect.top || y >= rect.bottom) continue;
+    const { sheetDrop, sheetType } = el.dataset;
+    if (sheetType !== undefined) {
+      if (sheetType !== item.kind || !canMoveSheet(sheets, tree, item.id, null)) return null;
+      return { move: { into: null }, mark: { type: sheetType } };
+    }
+    if (sheetDrop === undefined || !canMoveSheet(sheets, tree, item.id, sheetDrop)) return null;
+    return { move: { into: sheetDrop }, mark: { sheet: sheetDrop } };
+  }
+  return null;
+}
+
+/**
+ * Drag in the binder with a mouse or pen: chapters and parts to reorder
+ * them (with manuscriptLanding), sheets to put one inside another (with
+ * sheetLanding). A drag starts once the pointer has moved a few pixels with
+ * the button held, so a click stays a click; Escape or Android's Back
+ * cancels it, and the click that ends a drag is swallowed. Touch has no
+ * drag: a chapter's or part's menu (Move up, Move down, Move to) and a
+ * sheet's form (Part of) do it.
+ */
+export function useBinderDrag<TItem, TMove, TMark>(options: BinderDragOptions<TItem, TMove, TMark>) {
+  const [drag, setDrag] = useState<BinderDrag<TItem, TMark> | null>(null);
   const latest = useRef(options);
   latest.current = options;
   const stop = useRef<(() => void) | null>(null);
@@ -91,11 +177,11 @@ export function useBinderDrag(options: BinderDragOptions) {
   // Android's Back (a tablet's pen can drag) cancels a drag as Escape does.
   useBackLayer(drag !== null, () => cancelDrag.current?.());
 
-  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>, item: DragItem) => {
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>, item: TItem) => {
     if (event.button !== 0 || event.pointerType === "touch" || !latest.current.enabled || stop.current) return;
     if ((event.target as Element).closest("[data-no-drag]")) return;
 
-    const s: Session = {
+    const s: Session<TItem, TMove> = {
       item,
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -112,16 +198,9 @@ export function useBinderDrag(options: BinderDragOptions) {
 
     /** Works out where the item would land with the pointer where it is now. */
     const update = () => {
-      const container = latest.current.container.current;
-      if (!container) return;
-      const { origin, rows } = measureRows(container);
-      // A little room above and below the list still counts, so its first and last gaps are easy to reach.
-      const slack = tokenPx("--space-5");
-      const inside =
-        s.x >= origin.left && s.x <= origin.right && s.y >= origin.top - slack && s.y <= origin.bottom + slack;
-      const found = inside ? findDrop(latest.current.binder, rows, s.item, s.y - origin.top) : null;
-      s.move = found ? dropMove(latest.current.binder, s.item, found.drop) : null;
-      const mark = found && s.move ? found.mark : null;
+      const found = latest.current.locate(s.item, s.x, s.y);
+      s.move = found?.move ?? null;
+      const mark = found?.mark ?? null;
       const shown = JSON.stringify(mark);
       if (shown === s.shown) return;
       s.shown = shown;

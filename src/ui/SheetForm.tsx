@@ -10,7 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { Alias, Sheet, SheetType } from "../core/project";
-import { formFields, type SheetEdit } from "../core/sheetFile";
+import { formFields, templateFields, type SheetEdit } from "../core/sheetFile";
 import { nestedSheets, parentEdit, possibleParents, type SheetTree } from "../core/sheetTree";
 import { useBackLayer } from "./BackStack";
 import { cx, errorMessage } from "./dom";
@@ -19,7 +19,10 @@ import { fieldLabel, looksNumeric, lostParent } from "./sheets";
 
 export interface SheetFormProps {
   sheet: Sheet;
-  /** The sheet's type: its template fields are offered, empty, until they are filled in. */
+  /**
+   * The sheet's type: its template fields are offered, empty, until they are
+   * filled in. Not to a group, which keeps only its own fields.
+   */
   type: SheetType | undefined;
   /** The project's sheets, and which is in which (sheetTree, kept with them): the sheets Part of offers. */
   sheets: Sheet[];
@@ -103,6 +106,8 @@ function fieldRefusal(key: string, rows: FieldRow[]): string | null {
   if (label === "") return "Give the field a name.";
   if (label === "name") return "The sheet’s name is already at the top.";
   if (label === "aliases") return "Other names go under Also called.";
+  if (label === "in") return "The sheet it is part of goes under Part of.";
+  if (label === "group") return "In a sheet’s file, group only marks a group. Give the field another name.";
   const same = rows.find((r) => fieldLabel(r.key).toLowerCase() === label);
   return same ? `There is already a ${fieldLabel(same.key)} field.` : null;
 }
@@ -248,7 +253,7 @@ export function SheetForm({ sheet, type, sheets, tree, onChange, busy }: SheetFo
 
   /* Fields ---------------------------------------------------------------- */
 
-  const template = new Set(type?.fields ?? []);
+  const template = new Set(templateFields(sheet, type));
   const removable = (row: FieldRow) => !template.has(row.key);
   const anyRemovable = fields.some(removable);
 

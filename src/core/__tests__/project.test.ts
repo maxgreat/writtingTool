@@ -86,6 +86,9 @@ describe("buildProject", () => {
       nestedSheets(project.sheets, kind, tree).map(({ sheet, depth }) => `${"  ".repeat(depth)}${sheet.name}`);
     expect(rows("places")).toEqual(["Merrow Vale", "  Lowmere", "    Harbor Inn", "  Sel", "  Varn"]);
     expect(rows("characters")).toEqual(["Elena Voss", "Ferrymen of the Sel", "  Arno Kell"]);
+    const group = (name: string) => project.sheets.find((s) => s.name === name)!.group;
+    expect(group("Ferrymen of the Sel")).toBe(true);
+    expect(group("Merrow Vale")).toBe(false);
   });
 
   it("highlights characters and places but not notes", () => {

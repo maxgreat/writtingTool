@@ -1,4 +1,4 @@
-import { ChevronLeft, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, Folder, FolderPlus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ChapterDetails as Details } from "../core/binder";
 import type { NameIndex } from "../core/nameIndex";
@@ -52,9 +52,10 @@ export interface InspectorProps {
   onChapterDetails(id: string, details: Details): void;
   /**
    * useProject's createSheet: resolves to the new sheet's id, or rejects with
-   * a message for the writer. With `parentId`, the sheet is made inside that one.
+   * a message for the writer. With `parentId`, the sheet is made inside that
+   * one; with `group`, it is a group.
    */
-  onCreateSheet(kind: string, name: string, parentId?: string): Promise<string>;
+  onCreateSheet(kind: string, name: string, parentId?: string, group?: boolean): Promise<string>;
   /** useProject's updateSheet: saved like an edit. Throws, changing nothing, when the edit is refused. */
   onUpdateSheet(id: string, edit: SheetEdit): void;
   /**
@@ -462,8 +463,8 @@ interface SheetListProps {
   tree: SheetTree;
   folder: string;
   onOpenSheet(id: string): void;
-  /** Makes a sheet, inside the sheet `parentId` if given. */
-  onCreate(kind: string, name: string, parentId?: string): Promise<string>;
+  /** Makes a sheet, inside the sheet `parentId` if given, or a group with `group`. */
+  onCreate(kind: string, name: string, parentId?: string, group?: boolean): Promise<string>;
   /** A sheet was made: show its form. */
   onCreated(id: string): void;
   /** A row's Edit: its sheet's form. */
@@ -482,11 +483,12 @@ interface RowMenu {
 
 /**
  * A type's sheets as a tree, each sheet followed by those inside it, one
- * level in; and New character (or place, note, sheet) at the top, which asks
- * for the name in place: Enter makes the sheet, Escape cancels, and a
- * refusal shows below the name, which stays as typed. A row's menu
- * (right-click, long-press, or the menu key) offers Edit, New place in Aster
- * (which asks for the name the same way, under that sheet) and Move to Trash.
+ * level in, a group with a folder before its name as in the binder; and New
+ * character (or place, note, sheet) and New group at the top, which ask for
+ * the name in place: Enter makes the sheet, Escape cancels, and a refusal
+ * shows below the name, which stays as typed. A row's menu (right-click,
+ * long-press, or the menu key) offers Edit, New place in Aster (which asks
+ * for the name the same way, under that sheet) and Move to Trash.
  */
 function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, onEdit, onTrash, busy }: SheetListProps) {
   const type = project.sheetTypes.find((t) => t.folder === folder);
@@ -498,6 +500,8 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
   const [draft, setDraft] = useState<string | null>(null);
   /** The sheet the new one goes in, under whose row its name is typed; null for the top of the list. */
   const [draftIn, setDraftIn] = useState<string | null>(null);
+  /** Whether the name at the top of the list is a new group's. */
+  const [draftGroup, setDraftGroup] = useState(false);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [menu, setMenu] = useState<RowMenu | null>(null);
@@ -508,6 +512,7 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
   const errorId = useId();
   const rowErrorId = useId();
   const newRef = useRef<HTMLButtonElement>(null);
+  const newGroupRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   /** Set once a row's sheet is in the Trash: the sheets to give focus to, in order, else New. */
@@ -523,24 +528,26 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
 
   /**
    * Set by Escape or Back: focus goes back, once the name is gone, to where
-   * it was asked for: New, or the row of the sheet it was to be in.
+   * it was asked for: New or New group, or the row of the sheet it was to be in.
    */
-  const backTo = useRef<{ parent: string | null } | null>(null);
+  const backTo = useRef<{ parent: string | null; group: boolean } | null>(null);
   useEffect(() => {
     const back = backTo.current;
     if (draft !== null || back === null) return;
     backTo.current = null;
-    (back.parent === null ? newRef.current : rowRefs.current.get(back.parent))?.focus();
+    const button = back.group ? newGroupRef.current : newRef.current;
+    (back.parent === null ? button : rowRefs.current.get(back.parent))?.focus();
   }, [draft]);
 
   const close = () => {
     setDraft(null);
     setDraftIn(null);
+    setDraftGroup(false);
     setFailure(null);
   };
 
   const cancel = () => {
-    backTo.current = { parent: draftIn };
+    backTo.current = { parent: draftIn, group: draftGroup };
     close();
   };
 
@@ -635,6 +642,15 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
     setRowFailure(null);
     setFailure(null);
     setDraftIn(id);
+    setDraftGroup(false);
+    setDraft("");
+  };
+
+  /** New, or New group: the name is asked for at the top of the list. */
+  const startNew = (group: boolean) => {
+    setDraftIn(null);
+    setDraftGroup(group);
+    setFailure(null);
     setDraft("");
   };
 
@@ -645,7 +661,12 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
     setCreating(true);
     setFailure(null);
     try {
-      const id = draftIn === null ? await onCreate(folder, draft) : await onCreate(folder, draft, draftIn);
+      const id =
+        draftIn !== null
+          ? await onCreate(folder, draft, draftIn)
+          : draftGroup
+            ? await onCreate(folder, draft, undefined, true)
+            : await onCreate(folder, draft);
       // The list may be gone by now (another tab, another project): the sheet is made all the same.
       if (live.current) onCreated(id);
     } catch (error) {
@@ -662,8 +683,12 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
         ref={inputRef}
         className="input"
         value={draft ?? ""}
-        aria-label={`Name of the new ${noun}${parentName === null ? "" : ` in ${parentName}`}`}
-        placeholder="Name"
+        aria-label={
+          parentName === null && draftGroup
+            ? "Name of the new group"
+            : `Name of the new ${noun}${parentName === null ? "" : ` in ${parentName}`}`
+        }
+        placeholder={parentName === null && draftGroup ? "Group name" : "Name"}
         readOnly={locked}
         aria-busy={creating}
         aria-invalid={failure !== null}
@@ -714,13 +739,24 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
             else rowRefs.current.delete(sheet.id);
           }}
           type="button"
-          className={cx("list-row list-row--stacked", menu?.id === sheet.id && "is-menu-open")}
+          className={cx(
+            "list-row list-row--stacked",
+            sheet.group && "list-row--folder",
+            menu?.id === sheet.id && "is-menu-open",
+          )}
           aria-busy={trashing === sheet.id || undefined}
           aria-describedby={failed ? rowErrorId : undefined}
           onClick={() => onOpenSheet(sheet.id)}
           onContextMenu={(event) => openMenu(event, sheet.id)}
         >
-          <span className="list-row-title">{sheet.name}</span>
+          {sheet.group ? (
+            <span className="list-row-folder">
+              <Folder aria-hidden />
+              <span className="list-row-title">{sheet.name}</span>
+            </span>
+          ) : (
+            <span className="list-row-title">{sheet.name}</span>
+          )}
           {field && <span className="muted">{field[1]}</span>}
         </button>
         {failed && (
@@ -745,20 +781,28 @@ function SheetList({ project, tree, folder, onOpenSheet, onCreate, onCreated, on
   return (
     <section className="sheet-list" aria-label={label} aria-busy={creating || trashing !== null}>
       {draft === null || draftIn !== null ? (
-        <button
-          ref={newRef}
-          type="button"
-          className="btn btn--quiet add-button"
-          disabled={busy}
-          onClick={() => {
-            setDraftIn(null);
-            setFailure(null);
-            setDraft("");
-          }}
-        >
-          <Plus aria-hidden />
-          New {noun}
-        </button>
+        <div className="sheet-list-add">
+          <button
+            ref={newRef}
+            type="button"
+            className="btn btn--quiet add-button"
+            disabled={busy}
+            onClick={() => startNew(false)}
+          >
+            <Plus aria-hidden />
+            New {noun}
+          </button>
+          <button
+            ref={newGroupRef}
+            type="button"
+            className="btn btn--quiet add-button"
+            disabled={busy}
+            onClick={() => startNew(true)}
+          >
+            <FolderPlus aria-hidden />
+            New group
+          </button>
+        </div>
       ) : (
         nameField(null)
       )}

@@ -80,6 +80,7 @@ beforeEach(() => {
     }),
     onChapterDetails: vi.fn<(id: string, details: ChapterDetails) => void>(),
     onCreateSheet: vi.fn(async (kind: string, name: string) => `sheets/${kind}/${name}.md`),
+    onMoveSheet: vi.fn<(id: string, into: string | null) => void>(),
     onSheetCreated: vi.fn<(id: string) => void>(),
     busy: false,
     onChapterCreated: vi.fn(),
@@ -334,24 +335,39 @@ function deferred<T>() {
 }
 
 describe("new sheets in the binder", () => {
-  /** A sheet type's New button, in its group's row (menus are outside the container). */
+  /** A sheet type's add button, in its group's row (menus are outside the container). */
   const groupAdd = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  /** Picks `item` in the menu of a sheet type's add button. */
+  async function addFrom(label: string, item: string) {
+    await click(groupAdd(label));
+    await click(menuItem(item));
+  }
   /** A group's row, and what it folds. */
   const group = (label: string) => button(label)!;
   const groupContent = (label: string) => document.getElementById(group(label).getAttribute("aria-controls")!)!;
   const nameInput = (noun: string) =>
     container.querySelector<HTMLInputElement>(`input[aria-label="Name of the new ${noun}"]`);
 
-  it("each sheet type has a New button on its row, labelled with its noun", async () => {
+  it("each sheet type has an add button on its row, labelled with its noun, whose menu offers a sheet or a group", async () => {
     await render();
-    for (const [label, add] of [
-      ["Characters", "New character"],
-      ["Places", "New place"],
-      ["Notes", "New note"],
+    for (const [label, add, noun] of [
+      ["Characters", "New character or group", "New character"],
+      ["Places", "New place or group", "New place"],
+      ["Notes", "New note or group", "New note"],
     ]) {
       const plus = groupAdd(add);
       expect(plus.title).toBe(add);
+      expect(plus.getAttribute("aria-haspopup")).toBe("menu");
       expect(plus.closest(".binder-item")?.contains(group(label))).toBe(true);
+
+      await click(plus);
+      expect(menu()?.getAttribute("aria-label")).toBe(`Add to ${label}`);
+      expect(menuItems().map((item) => item.textContent)).toEqual([noun, "New group"]);
+      expect(plus.getAttribute("aria-expanded")).toBe("true");
+      expect(plus.closest(".binder-item")?.classList.contains("is-menu-open")).toBe(true);
+      // Pressed again, it closes.
+      await click(plus);
+      expect(menu()).toBeNull();
     }
     expect(groupContent("Characters").textContent).toBe("No characters yet.");
   });
@@ -360,9 +376,10 @@ describe("new sheets in the binder", () => {
     const creatures: SheetType = { folder: "creatures", label: "Creatures", fields: [] };
     const project = makeProject();
     await render({ project: { ...project, sheetTypes: [...project.sheetTypes, creatures] } });
-    expect(groupAdd("New sheet in Creatures")).not.toBeNull();
     expect(groupContent("Creatures").textContent).toBe("No creatures yet.");
-    await click(groupAdd("New sheet in Creatures"));
+    await click(groupAdd("New sheet or group in Creatures"));
+    expect(menuItems().map((item) => item.textContent)).toEqual(["New sheet", "New group"]);
+    await click(menuItem("New sheet"));
     expect(document.activeElement).toBe(nameInput("sheet"));
   });
 
@@ -371,7 +388,7 @@ describe("new sheets in the binder", () => {
     await click(group("Characters"));
     expect(groupContent("Characters").hidden).toBe(true);
 
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     const input = nameInput("character")!;
     expect(group("Characters").getAttribute("aria-expanded")).toBe("true");
     expect(groupContent("Characters").hidden).toBe(false);
@@ -384,13 +401,13 @@ describe("new sheets in the binder", () => {
 
   it("comes back to a name left typed, opening its group again if it was folded meanwhile", async () => {
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     await type(nameInput("character")!, "Mira");
     await act(async () => nameInput("character")!.blur());
     await click(group("Characters"));
     expect(groupContent("Characters").hidden).toBe(true);
 
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     expect(groupContent("Characters").hidden).toBe(false);
     expect(document.activeElement).toBe(nameInput("character"));
     expect(nameInput("character")!.value).toBe("Mira");
@@ -429,7 +446,7 @@ describe("new sheets in the binder", () => {
 
   it("Enter makes the sheet with its type and name, and opens it", async () => {
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     const input = nameInput("character")!;
     await type(input, "  Mira Holt ");
     await press(input, "Enter");
@@ -441,7 +458,7 @@ describe("new sheets in the binder", () => {
 
   it("asks for a name before making the sheet", async () => {
     await render();
-    await click(groupAdd("New place"));
+    await addFrom("New place or group", "New place");
     const input = nameInput("place")!;
     await press(input, "Enter");
     expect(alertText()).toBe("Give the place a name.");
@@ -451,12 +468,12 @@ describe("new sheets in the binder", () => {
 
   it("Escape drops the name and gives focus back to the button it came from", async () => {
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     let input = nameInput("character")!;
     await type(input, "Never mind");
     await press(input, "Escape");
     expect(nameInput("character")).toBeNull();
-    expect(document.activeElement).toBe(groupAdd("New character"));
+    expect(document.activeElement).toBe(groupAdd("New character or group"));
 
     await click(button("New chapter, part or sheet"));
     await click(menuItem("New note"));
@@ -470,7 +487,7 @@ describe("new sheets in the binder", () => {
   it("shows a refusal below the name, which stays as typed for Enter to try again", async () => {
     vi.mocked(props.onCreateSheet).mockRejectedValueOnce(new Error("sheets/characters/Mira Holt.md already exists"));
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     const input = nameInput("character")!;
     await type(input, "Mira Holt");
     await press(input, "Enter");
@@ -490,37 +507,37 @@ describe("new sheets in the binder", () => {
 
   it("leaving the field drops an empty name and keeps a typed one for Enter", async () => {
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     await act(async () => nameInput("character")!.blur());
     expect(nameInput("character")).toBeNull();
 
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     await type(nameInput("character")!, "Mira");
     await act(async () => nameInput("character")!.blur());
     expect(nameInput("character")?.value).toBe("Mira");
     expect(props.onCreateSheet).not.toHaveBeenCalled();
 
-    // Its button again goes back to the name, as typed.
-    await click(groupAdd("New character"));
+    // Its menu again goes back to the name, as typed.
+    await addFrom("New character or group", "New character");
     expect(document.activeElement).toBe(nameInput("character"));
     expect(nameInput("character")?.value).toBe("Mira");
   });
 
   it("waits while the project changes on disk, and while the sheet is being made", async () => {
     await render({ busy: true });
-    expect(groupAdd("New character").disabled).toBe(true);
-    expect(groupAdd("New note").disabled).toBe(true);
+    expect(groupAdd("New character or group").disabled).toBe(true);
+    expect(groupAdd("New note or group").disabled).toBe(true);
 
     await render({ busy: false });
     const answer = deferred<string>();
     vi.mocked(props.onCreateSheet).mockReturnValueOnce(answer.promise);
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     const input = nameInput("character")!;
     await type(input, "Tomas");
     await press(input, "Enter");
     expect(input.readOnly).toBe(true);
     expect(input.getAttribute("aria-busy")).toBe("true");
-    expect(groupAdd("New character").disabled).toBe(true);
+    expect(groupAdd("New character or group").disabled).toBe(true);
     expect(button("New chapter, part or sheet")?.disabled).toBe(true);
     await press(input, "Enter");
     await press(input, "Escape");
@@ -530,14 +547,50 @@ describe("new sheets in the binder", () => {
     await act(async () => answer.resolve("sheets/characters/Tomas.md"));
     expect(props.onSheetCreated).toHaveBeenCalledExactlyOnceWith("sheets/characters/Tomas.md");
     expect(input.isConnected).toBe(false);
-    expect(groupAdd("New character").disabled).toBe(false);
+    expect(groupAdd("New character or group").disabled).toBe(false);
+  });
+
+  it("New group asks for a group's name after a folder; Enter makes a group, and opens it", async () => {
+    await render();
+    await addFrom("New character or group", "New group");
+    expect(menu()).toBeNull();
+    const input = nameInput("group")!;
+    expect(document.activeElement).toBe(input);
+    expect(input.placeholder).toBe("Group name");
+    expect(groupContent("Characters").contains(input)).toBe(true);
+    expect(input.closest(".binder-edit")?.querySelector("svg.lucide-folder")).not.toBeNull();
+
+    // An empty name is refused, as for a sheet.
+    await press(input, "Enter");
+    expect(alertText()).toBe("Give the group a name.");
+
+    await type(input, " The Watch ");
+    await press(input, "Enter");
+    expect(props.onCreateSheet).toHaveBeenCalledExactlyOnceWith("characters", "The Watch", undefined, true);
+    expect(props.onSheetCreated).toHaveBeenCalledExactlyOnceWith("sheets/characters/The Watch.md");
+    expect(nameInput("group")).toBeNull();
+  });
+
+  it("a sheet's name and a group's are asked for apart: switching starts over, Escape goes back to the add button", async () => {
+    await render();
+    await addFrom("New character or group", "New character");
+    await type(nameInput("character")!, "Mira");
+    await act(async () => nameInput("character")!.blur());
+
+    await addFrom("New character or group", "New group");
+    expect(nameInput("character")).toBeNull();
+    expect(nameInput("group")?.value).toBe("");
+    await press(nameInput("group")!, "Escape");
+    expect(nameInput("group")).toBeNull();
+    expect(document.activeElement).toBe(groupAdd("New character or group"));
+    expect(props.onCreateSheet).not.toHaveBeenCalled();
   });
 
   it("doesn't open a sheet made after another project opened", async () => {
     const answer = deferred<string>();
     vi.mocked(props.onCreateSheet).mockReturnValueOnce(answer.promise);
     await render();
-    await click(groupAdd("New character"));
+    await addFrom("New character or group", "New character");
     const input = nameInput("character")!;
     await type(input, "Tomas");
     await press(input, "Enter");

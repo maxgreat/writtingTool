@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { parseSheet, type Sheet } from "../project";
-import { canHoldSheets, keepChildren, nestedSheets, parentEdit, possibleParents, sheetTree, sheetsInside } from "../sheetTree";
+import {
+  canHoldSheets,
+  canMoveSheet,
+  keepChildren,
+  nestedSheets,
+  parentEdit,
+  possibleParents,
+  sheetTree,
+  sheetsInside,
+} from "../sheetTree";
 
 /** A sheet of `kind` named `name`, with `in` and other names if given. */
 function sheet(kind: string, name: string, options: { in?: string; aliases?: string[] } = {}): Sheet {
@@ -112,6 +121,47 @@ describe("where a sheet may go", () => {
     expect(() => parentEdit(twins, id("places", "Aster"), id("places", "Sel"))).toThrow(
       "More than one sheet is called Sel.",
     );
+  });
+});
+
+describe("dropping a sheet on another", () => {
+  const sheets = [
+    sheet("places", "Aster"),
+    sheet("places", "Lowmere", { in: "Aster" }),
+    sheet("places", "Harbor Inn", { in: "Lowmere" }),
+    sheet("places", "Sel"),
+    sheet("places", "Varn", { in: "Nowhere" }),
+    sheet("characters", "Elena"),
+  ];
+  const tree = sheetTree(sheets);
+  const can = (name: string, into: string | null) =>
+    canMoveSheet(sheets, tree, id("places", name), into === null ? null : id(into === "Elena" ? "characters" : "places", into));
+
+  it("moves it into a sheet of its type, or back to the top", () => {
+    expect(can("Sel", "Aster")).toBe(true);
+    expect(can("Sel", "Harbor Inn")).toBe(true);
+    expect(can("Harbor Inn", "Aster")).toBe(true);
+    expect(can("Harbor Inn", null)).toBe(true);
+  });
+
+  it("does nothing where it already is", () => {
+    expect(can("Lowmere", "Aster")).toBe(false);
+    expect(can("Sel", null)).toBe(false);
+    // `in` names no sheet, so it already stands at the top.
+    expect(can("Varn", null)).toBe(false);
+  });
+
+  it("refuses itself, a sheet inside it, another type, or a sheet gone", () => {
+    expect(can("Aster", "Aster")).toBe(false);
+    expect(can("Aster", "Harbor Inn")).toBe(false);
+    expect(can("Sel", "Elena")).toBe(false);
+    expect(canMoveSheet(sheets, tree, "sheets/places/Gone.md", null)).toBe(false);
+    expect(canMoveSheet(sheets, tree, id("places", "Sel"), "sheets/places/Gone.md")).toBe(false);
+  });
+
+  it("refuses a sheet whose name another sheet of its type has", () => {
+    const twins = [...sheets, parseSheet("sheets/places/old/Sel.md", "---\nname: Sel\n---\n", [])];
+    expect(canMoveSheet(twins, sheetTree(twins), id("places", "Varn"), id("places", "Sel"))).toBe(false);
   });
 });
 

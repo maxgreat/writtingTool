@@ -45,9 +45,9 @@ import { contextMenuAnchor, cx, errorMessage, focusLost, formatCount, plural } f
 import { MenuButton, MenuItem, Popover } from "./Popover";
 import { ProjectsButton, type ProjectsDialogControl } from "./Projects";
 import { SheetMenuItems } from "./SheetMenu";
-import { depthStyle, holdRefusal, newSheetLabel, sheetNoun } from "./sheets";
+import { depthStyle, holdRefusal, newSheetLabel, newSheetOrGroupLabel, sheetNoun } from "./sheets";
 import { SheetTypeIcon } from "./SheetTypeIcon";
-import { useBinderDrag } from "./useBinderDrag";
+import { manuscriptLanding, sheetLanding, useBinderDrag, type SheetDragItem, type SheetMove } from "./useBinderDrag";
 
 type Part = Extract<BinderItem, { type: "part" }>;
 
@@ -69,9 +69,16 @@ export interface BinderProps {
   onChapterDetails(id: string, details: ChapterDetails): void;
   /**
    * useProject's createSheet: resolves to the new sheet's id, or rejects with
-   * a message for the writer. With `parentId`, the sheet is made inside that one.
+   * a message for the writer. With `parentId`, the sheet is made inside that
+   * one; with `group`, it is a group.
    */
-  onCreateSheet(kind: string, name: string, parentId?: string): Promise<string>;
+  onCreateSheet(kind: string, name: string, parentId?: string, group?: boolean): Promise<string>;
+  /**
+   * useProject's moveSheet, for a sheet dropped on another: puts sheet `id`
+   * inside sheet `into`, or at the top of its type (null), saved like an
+   * edit. Throws, changing nothing, with a message for the writer.
+   */
+  onMoveSheet(id: string, into: string | null): void;
   /** A sheet was made from its group here, or from another sheet's menu: it opens in its form. */
   onSheetCreated(id: string): void;
   /** The project on disk is changing (a binder change, a restore, another project): binder actions wait. */
@@ -84,13 +91,13 @@ export interface BinderProps {
 
 /**
  * What is being named in the binder: a new item at its place, a new sheet in
- * its type's group (at the top, or inside the sheet `parent`), or an item
- * being renamed.
+ * its type's group (at the top, or inside the sheet `parent`; a group, made
+ * to hold others, with `group`), or an item being renamed.
  */
 type Naming =
   | { kind: "new-chapter"; place: Place }
   | { kind: "new-part"; index: number }
-  | { kind: "new-sheet"; folder: string; parent: string | null }
+  | { kind: "new-sheet"; folder: string; parent: string | null; group: boolean }
   | { kind: "rename-chapter"; id: string }
   | { kind: "rename-part"; id: string };
 
@@ -134,11 +141,15 @@ const sheetFold = (id: string) => `sheet:${id}`;
  * as folders with their chapters, each sheet type with its sheets, then the
  * Trash. Chapters and parts have a menu (right-click, long-press, or the
  * More button) to rename, set a status, move, add and trash; a mouse or pen
- * can also drag them. Each sheet type has a New button, which asks for the
- * name in its group; the top add menu offers the same. A type's sheets show
- * as a tree, each sheet with the sheets inside it, which fold under it.
- * Sheets have a menu too, to edit them in the inspector, make a sheet inside
- * them, or move them to the Trash.
+ * can also drag them. Each sheet type's row has an add button, whose menu
+ * makes a sheet or a group (a sheet made to hold others, shown as a folder
+ * even while empty) and asks for its name in place; the top add menu offers
+ * new sheets too. A type's sheets show as a tree, each sheet with the sheets
+ * inside it, which fold under it. A mouse or pen drags a sheet onto another
+ * of its type to put it inside, or onto its type's row to take it back to
+ * the top; touch has no drag, and a sheet's form (Part of) does it. Sheets
+ * have a menu too, to edit them in the inspector, make a sheet inside them,
+ * or move them to the Trash.
  */
 export function Binder({
   project,
@@ -150,6 +161,7 @@ export function Binder({
   onChange,
   onChapterDetails,
   onCreateSheet,
+  onMoveSheet,
   onSheetCreated,
   busy: projectBusy,
   onChapterCreated,
@@ -158,6 +170,8 @@ export function Binder({
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set([TRASH_GROUP]));
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  /** The sheet type whose add menu is open, by folder. */
+  const [typeMenu, setTypeMenu] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [draft, setDraft] = useState("");
   /** The row whose change is under way. */
@@ -174,6 +188,7 @@ export function Binder({
   const editErrorId = `${baseId}-edit-error`;
   const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLElement>(null);
+  const sheetsRef = useRef<HTMLElement>(null);
   const addRef = useRef<HTMLDivElement>(null);
   /** Run after the next render, once the rows it needs are on screen. */
   const afterRender = useRef<(() => void) | null>(null);
@@ -195,6 +210,7 @@ export function Binder({
   if (root !== project.root) {
     setRoot(project.root);
     setMenu(null);
+    setTypeMenu(null);
     setEditing(null);
     setFailure(null);
   }
@@ -234,6 +250,7 @@ export function Binder({
   const startEditing = (next: Naming, initial: string, returnTo: () => void) => {
     setMenu(null);
     setAddOpen(false);
+    setTypeMenu(null);
     setFailure(null);
     setEditing({ ...next, returnTo });
     setDraft(initial);
@@ -243,21 +260,31 @@ export function Binder({
 
   const addButton = () => addRef.current?.querySelector<HTMLElement>("button") ?? null;
 
-  /** A sheet type's New button. */
-  const focusSheetAdd = (folder: string) => () => {
-    const buttons = navRef.current?.querySelectorAll<HTMLElement>("[data-sheet-add]") ?? [];
-    [...buttons].find((b) => b.dataset.sheetAdd === folder)?.focus();
+  /** A sheet type's own item: the row that folds its group, with its add button. */
+  const sheetTypeItem = (folder: string) => {
+    const items = navRef.current?.querySelectorAll<HTMLElement>("[data-sheet-type]") ?? [];
+    return [...items].find((el) => el.dataset.sheetType === folder) ?? null;
   };
+
+  /** A sheet type's add button. */
+  const focusSheetAdd = (folder: string) => () => sheetTypeItem(folder)?.querySelector<HTMLElement>(".binder-action")?.focus();
 
   /**
    * Asks for a new sheet's name in its type's group, at the top or inside
-   * the sheet `parent`; one already being named there keeps its text. The
-   * group (and the sheet it goes in) opens if it was folded meanwhile, and the
-   * field takes focus once it is shown.
+   * the sheet `parent`, for a group with `group`; one of the same kind
+   * already being named there keeps its text. The group (and the sheet it
+   * goes in) opens if it was folded meanwhile, and the field takes focus
+   * once it is shown.
    */
-  const startNewSheet = (folder: string, parent: string | null, returnTo: () => void) => {
-    if (editing?.kind === "new-sheet" && editing.folder === folder && editing.parent === parent) {
+  const startNewSheet = (folder: string, parent: string | null, returnTo: () => void, group = false) => {
+    if (
+      editing?.kind === "new-sheet" &&
+      editing.folder === folder &&
+      editing.parent === parent &&
+      editing.group === group
+    ) {
       setAddOpen(false);
+      setTypeMenu(null);
       setMenu(null);
       const focusField = () => navRef.current?.querySelector<HTMLElement>(".binder-input")?.focus();
       const folded = foldsAbove(folder, parent).filter((key) => collapsed.has(key));
@@ -267,7 +294,7 @@ export function Binder({
       } else focusField();
       return;
     }
-    startEditing({ kind: "new-sheet", folder, parent }, "", returnTo);
+    startEditing({ kind: "new-sheet", folder, parent, group }, "", returnTo);
   };
 
   const focusRow = (type: DragItem["type"], id: string) => () => {
@@ -348,11 +375,11 @@ export function Binder({
   };
 
   /**
-   * Makes the sheet being named; it opens in the inspector, in its form.
-   * Because of that, leaving the field never makes it: an empty name is
-   * dropped, a typed one waits for Enter.
+   * Makes the sheet (or group) being named; it opens in the inspector, in its
+   * form. Because of that, leaving the field never makes it: an empty name
+   * is dropped, a typed one waits for Enter.
    */
-  const submitSheet = async (folder: string, parent: string | null, viaBlur: boolean) => {
+  const submitSheet = async (folder: string, parent: string | null, group: boolean, viaBlur: boolean) => {
     const name = draft.trim();
     if (viaBlur) {
       if (name === "") {
@@ -362,7 +389,7 @@ export function Binder({
       return;
     }
     if (name === "") {
-      setFailure({ at: "edit", message: `Give the ${sheetNoun(folder)} a name.` });
+      setFailure({ at: "edit", message: `Give the ${group ? "group" : sheetNoun(folder)} a name.` });
       return;
     }
     const startedIn = project.root;
@@ -370,7 +397,12 @@ export function Binder({
     setWorking("edit");
     let id: string;
     try {
-      id = parent === null ? await onCreateSheet(folder, name) : await onCreateSheet(folder, name, parent);
+      id =
+        parent !== null
+          ? await onCreateSheet(folder, name, parent)
+          : group
+            ? await onCreateSheet(folder, name, undefined, true)
+            : await onCreateSheet(folder, name);
     } catch (error) {
       if (shownRoot.current === startedIn) setFailure({ at: "edit", message: errorMessage(error) });
       return;
@@ -385,7 +417,7 @@ export function Binder({
   const submit = async (viaBlur: boolean) => {
     if (!editing || busy) return;
     if (editing.kind === "new-sheet") {
-      await submitSheet(editing.folder, editing.parent, viaBlur);
+      await submitSheet(editing.folder, editing.parent, editing.group, viaBlur);
       return;
     }
     const title = draft.trim();
@@ -434,7 +466,7 @@ export function Binder({
   };
 
   /** The title input and its message, in the list item of the row it stands for. */
-  const editField = (options: { part: boolean; nested: boolean; label: string; placeholder: string }) => (
+  const editField = (options: { part: boolean; group?: boolean; nested: boolean; label: string; placeholder: string }) => (
     <>
       <TitleInput
         value={draft}
@@ -484,6 +516,7 @@ export function Binder({
   const openMenu = (item: RowItem, anchor: MenuState["anchor"], trigger: MenuState["trigger"], returnTo: HTMLElement | null) => {
     if (busy) return;
     setAddOpen(false);
+    setTypeMenu(null);
     setMenu({ item, anchor, trigger, returnTo });
   };
 
@@ -651,12 +684,8 @@ export function Binder({
     return [...rows].find((r) => r.dataset.sheetRow === id)?.querySelector<HTMLElement>(".binder-row") ?? null;
   };
 
-  /** A sheet type's own row, which folds its group: the item that holds its New button. */
-  const sheetGroupRow = (folder: string) => {
-    const buttons = navRef.current?.querySelectorAll<HTMLElement>("[data-sheet-add]") ?? [];
-    const add = [...buttons].find((b) => b.dataset.sheetAdd === folder);
-    return add?.closest(".binder-item")?.querySelector<HTMLElement>(".binder-row") ?? null;
-  };
+  /** A sheet type's own row, which folds its group. */
+  const sheetGroupRow = (folder: string) => sheetTypeItem(folder)?.querySelector<HTMLElement>(".binder-row") ?? null;
 
   /**
    * A sheet's Move to Trash. Its row goes away, and focus with it: it goes
@@ -724,11 +753,38 @@ export function Binder({
   };
 
   const { drag, onPointerDown } = useBinderDrag({
-    binder: project.binder,
     enabled: !busy && editing === null,
     container: listRef,
+    locate: (item: DragItem, x, y) => manuscriptLanding(listRef.current, project.binder, item, x, y),
     onDrop,
   });
+
+  /**
+   * A sheet dropped on another, or on its type's row: it goes inside that
+   * sheet, which opens to show it, or back to the top. A refusal shows by
+   * the dragged sheet's row, which stays where it was.
+   */
+  const onSheetDrop = (item: SheetDragItem, move: SheetMove) => {
+    setFailure(null);
+    try {
+      onMoveSheet(item.id, move.into);
+    } catch (error) {
+      setFailure({ at: `sheet:${item.id}`, message: errorMessage(error) });
+      return;
+    }
+    if (move.into !== null) expand(sheetFold(move.into));
+  };
+
+  const { drag: sheetDrag, onPointerDown: onSheetPointerDown } = useBinderDrag({
+    enabled: !busy && editing === null,
+    container: sheetsRef,
+    locate: (item: SheetDragItem, x, y) => sheetLanding(sheetsRef.current, project.sheets, tree, item, x, y),
+    onDrop: onSheetDrop,
+  });
+  const sheetMark = sheetDrag?.mark ?? null;
+  /** The sheet, or the type's row, a dragged sheet would land in. */
+  const sheetTarget = sheetMark !== null && "sheet" in sheetMark ? sheetMark.sheet : null;
+  const typeTarget = sheetMark !== null && "type" in sheetMark ? sheetMark.type : null;
 
   /* Rows ------------------------------------------------------------------- */
 
@@ -871,25 +927,34 @@ export function Binder({
     );
   };
 
-  /** The name of a new sheet of type `folder`, at `depth` in its group: in its own item, stepped in as a sheet there. */
-  const newSheetField = (folder: string, depth: number, parent: Sheet | null) => (
+  /**
+   * The name of a new sheet of type `folder`, at `depth` in its group: in its
+   * own item, stepped in as a sheet there. A new group's name comes after the
+   * folder its row will have.
+   */
+  const newSheetField = (folder: string, depth: number, parent: Sheet | null, group = false) => (
     <li key="new" className="binder-sheet" style={depthStyle(depth)}>
       {editField({
         part: false,
+        group,
         nested: true,
-        label: `Name of the new ${sheetNoun(folder)}${parent ? ` in ${parent.name}` : ""}`,
-        placeholder: "Name",
+        label: group ? "Name of the new group" : `Name of the new ${sheetNoun(folder)}${parent ? ` in ${parent.name}` : ""}`,
+        placeholder: group ? "Group name" : "Name",
       })}
     </li>
   );
 
   /**
    * A sheet's item, then the sheets inside it, one level in. Its chevron folds
-   * them; it is its own button, so the name still opens the sheet.
+   * them; it is its own button, so the name still opens the sheet. A group
+   * shows a folder before its name, like a part, and folds even while empty,
+   * when it says so. A mouse or pen drags the item onto another sheet's,
+   * which shows where it would land.
    */
   const sheetRow = (sheet: Sheet, depth: number, typeLabel: string): ReactNode => {
     const children = tree.children.get(sheet.id) ?? [];
     const naming = editing?.kind === "new-sheet" && editing.parent === sheet.id;
+    const folds = children.length > 0 || sheet.group;
     const open = !collapsed.has(sheetFold(sheet.id));
     const contentId = `${baseId}-sheet-${sheetIndex.get(sheet.id)}`;
     const item: RowItem = { type: "sheet", id: sheet.id };
@@ -897,12 +962,19 @@ export function Binder({
     return (
       <li key={sheet.id} className="binder-sheet" style={depthStyle(depth)}>
         <div
-          className={cx("binder-item", menuFor("sheet", sheet.id) && "is-menu-open")}
+          className={cx(
+            "binder-item",
+            menuFor("sheet", sheet.id) && "is-menu-open",
+            sheetDrag?.item.id === sheet.id && "is-drag-source",
+            sheetTarget === sheet.id && "is-drop-target",
+          )}
           data-sheet-row={sheet.id}
+          data-sheet-drop={sheet.id}
           aria-busy={working === `sheet:${sheet.id}` || undefined}
           onContextMenu={(event) => onContextMenu(event, item)}
+          onPointerDown={(event) => onSheetPointerDown(event, { id: sheet.id, kind: sheet.kind })}
         >
-          {children.length > 0 && (
+          {folds && (
             <button
               type="button"
               className="binder-fold"
@@ -915,18 +987,29 @@ export function Binder({
               <ChevronRight className="disclosure" aria-hidden />
             </button>
           )}
-          <button type="button" className="binder-row binder-row--nested" onClick={() => onOpenSheet(sheet.id)}>
+          <button
+            type="button"
+            className={cx("binder-row binder-row--nested", sheet.group && "binder-row--folder")}
+            onClick={() => onOpenSheet(sheet.id)}
+          >
+            {sheet.group && (open ? <FolderOpen aria-hidden /> : <Folder aria-hidden />)}
             <span className="binder-row-title">{sheet.name}</span>
           </button>
           {moreButton(item, sheet.name)}
         </div>
         {failureAt(`sheet:${sheet.id}`, true)}
-        {(children.length > 0 || naming) && (
+        {(folds || naming) && (
           <div id={contentId} hidden={!open}>
-            <ul className="binder-list">
-              {naming && newSheetField(sheet.kind, depth + 1, sheet)}
-              {children.map((child) => sheetRow(child, depth + 1, typeLabel))}
-            </ul>
+            {children.length === 0 && !naming ? (
+              <p className="empty-note binder-sheet-empty" style={depthStyle(depth + 1)} data-sheet-drop={sheet.id}>
+                No {typeLabel.toLowerCase()} in this group.
+              </p>
+            ) : (
+              <ul className="binder-list">
+                {naming && newSheetField(sheet.kind, depth + 1, sheet)}
+                {children.map((child) => sheetRow(child, depth + 1, typeLabel))}
+              </ul>
+            )}
           </div>
         )}
       </li>
@@ -946,7 +1029,7 @@ export function Binder({
   return (
     <nav
       ref={navRef}
-      className={cx("binder", drag && "is-dragging")}
+      className={cx("binder", (drag || sheetDrag) && "is-dragging")}
       aria-label="Binder"
       aria-busy={busy}
     >
@@ -1026,13 +1109,15 @@ export function Binder({
         )}
       </section>
 
-      <section aria-label="Sheets">
+      <section ref={sheetsRef} aria-label="Sheets">
         <ul className="binder-list">
           {project.sheetTypes.map((type) => {
             const top = nestedSheets(project.sheets, type.folder, tree).filter((row) => row.depth === 0);
             const id = sheetGroup(type.folder);
             const naming = editing?.kind === "new-sheet" && editing.folder === type.folder && editing.parent === null;
-            const add = newSheetLabel(type);
+            const add = newSheetOrGroupLabel(type);
+            const menuOpen = typeMenu === type.folder;
+            const returnTo = focusSheetAdd(type.folder);
             return (
               <li key={type.folder}>
                 <Group
@@ -1040,25 +1125,38 @@ export function Binder({
                   icon={<SheetTypeIcon folder={type.folder} />}
                   open={!collapsed.has(id)}
                   onToggle={() => toggle(id)}
+                  sheetType={type.folder}
+                  itemClassName={cx(menuOpen && "is-menu-open", typeTarget === type.folder && "is-drop-target")}
                   action={
-                    <button
-                      type="button"
-                      className="btn btn--icon binder-action"
-                      aria-label={add}
+                    <MenuButton
+                      open={menuOpen}
+                      onOpenChange={(next) => setTypeMenu(next ? type.folder : null)}
+                      menuLabel={`Add to ${type.label}`}
+                      ariaLabel={add}
                       title={add}
                       disabled={busy}
-                      data-sheet-add={type.folder}
-                      onClick={() => startNewSheet(type.folder, null, focusSheetAdd(type.folder))}
+                      className="btn--icon binder-action"
+                      chevron={false}
+                      menu={
+                        <>
+                          <MenuItem noCheck onSelect={() => startNewSheet(type.folder, null, returnTo)}>
+                            New {sheetNoun(type.folder)}
+                          </MenuItem>
+                          <MenuItem noCheck onSelect={() => startNewSheet(type.folder, null, returnTo, true)}>
+                            New group
+                          </MenuItem>
+                        </>
+                      }
                     >
                       <Plus aria-hidden />
-                    </button>
+                    </MenuButton>
                   }
                 >
                   {top.length === 0 && !naming ? (
                     <p className="empty-note empty-note--nested">No {type.label.toLowerCase()} yet.</p>
                   ) : (
                     <ul className="binder-list">
-                      {naming && newSheetField(type.folder, 0, null)}
+                      {naming && newSheetField(type.folder, 0, null, editing.group)}
                       {top.map((row) => sheetRow(row.sheet, 0, type.label))}
                     </ul>
                   )}
@@ -1170,6 +1268,7 @@ function TitleInput({
   onCancel,
   busy,
   part,
+  group = false,
   nested,
   label,
   placeholder,
@@ -1181,6 +1280,8 @@ function TitleInput({
   onCancel(): void;
   busy: boolean;
   part: boolean;
+  /** A new group's name: after the folder its row will have. */
+  group?: boolean;
   nested: boolean;
   label: string;
   placeholder: string;
@@ -1214,13 +1315,21 @@ function TitleInput({
   };
 
   return (
-    <div className={cx("binder-edit", nested && "binder-edit--nested", part && "binder-edit--part")}>
+    <div
+      className={cx(
+        "binder-edit",
+        nested && "binder-edit--nested",
+        part && "binder-edit--part",
+        group && "binder-edit--group",
+      )}
+    >
       {part && (
         <>
           <ChevronRight className="disclosure" aria-hidden />
           <Folder aria-hidden />
         </>
       )}
+      {group && <Folder aria-hidden />}
       <input
         ref={ref}
         className="input binder-input"
@@ -1246,13 +1355,19 @@ function TitleInput({
   );
 }
 
-/** A folding group: a sheet type or the Trash. `action` is a button at the end of its row. */
+/**
+ * A folding group: a sheet type or the Trash. `action` is a button at the
+ * end of its row, whose item has `itemClassName`; a sheet type's item
+ * carries its folder (`sheetType`), as a dragged sheet's way back to the top.
+ */
 function Group({
   label,
   icon,
   open,
   onToggle,
   action,
+  itemClassName,
+  sheetType,
   children,
 }: {
   label: string;
@@ -1260,6 +1375,8 @@ function Group({
   open: boolean;
   onToggle(): void;
   action?: ReactNode;
+  itemClassName?: string;
+  sheetType?: string;
   children: ReactNode;
 }) {
   // Unique per group, whatever characters its folder name has.
@@ -1280,7 +1397,7 @@ function Group({
   return (
     <>
       {action ? (
-        <div className="binder-item">
+        <div className={cx("binder-item", itemClassName)} data-sheet-type={sheetType}>
           {row}
           {action}
         </div>

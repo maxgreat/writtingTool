@@ -6,7 +6,7 @@ import { withIgnoredName, withNotName, type ProjectJsonWrite } from "./nameChoic
 import type { IgnoredName } from "./names";
 import { buildNameMatcher, buildProject, withChapterText, withSheetText, type Project, type ProjectSnapshot } from "./project";
 import { editSheetText, newSheetPath, newSheetText, type SheetEdit } from "./sheetFile";
-import { canHoldSheets, keepChildren } from "./sheetTree";
+import { canHoldSheets, keepChildren, parentEdit } from "./sheetTree";
 import { withExportChoice, withExportPreset } from "./exportBook";
 import type { ExportFormat, ExportSettings } from "./exportSettings";
 import { withLanguage } from "./projectSettings";
@@ -704,14 +704,27 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
   }, [changeLater]);
 
   /**
+   * Puts sheet `id` inside sheet `into` (an id), or at the top of its type
+   * (null), saved like an edit. Throws, changing nothing, with a message for
+   * the writer when it can't go there: another type, itself or a sheet
+   * inside it, or a name more than one sheet has.
+   */
+  const moveSheet = useCallback((id: string, into: string | null) => {
+    const current = projectRef.current;
+    if (!current || switchingRef.current) return;
+    updateSheet(id, parentEdit(current.sheets, id, into));
+  }, [updateSheet]);
+
+  /**
    * Creates a sheet of type `kind` named `name`, as sheets/<kind>/<name>.md,
    * and resolves to its id. The core makes the type's folder if it is
    * missing and never replaces a file. The sheet joins the project as it is
    * in memory, so the open chapter and its caret stay as they are. Rejects
    * with a message for the writer if the file can't be made. With `parent`
-   * (a sheet's id), the new sheet is part of that sheet.
+   * (a sheet's id), the new sheet is part of that sheet; with `group`, it is
+   * a group (`group: true`).
    */
-  const createSheet = useCallback(async (kind: string, name: string, parent?: string): Promise<string> => {
+  const createSheet = useCallback(async (kind: string, name: string, parent?: string, group = false): Promise<string> => {
     const target = backendRef.current;
     const current = projectRef.current;
     if (!target || !current) throw new Error("No project is open.");
@@ -725,7 +738,7 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
       }
       parentName = holder.name;
     }
-    const text = newSheetText(name, parentName);
+    const text = newSheetText(name, parentName, group);
     const id = newSheetPath(current, kind, name);
     await target.applyChanges(current.root, {
       folders: [],
@@ -1032,6 +1045,7 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
     openFromDropbox,
     updateChapterDetails,
     createSheet,
+    moveSheet,
     updateSheet,
     ignoreName,
     markNotName,

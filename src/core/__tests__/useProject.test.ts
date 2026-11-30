@@ -552,6 +552,24 @@ describe("sheets", () => {
     expect(writeFile).toHaveBeenCalledWith(snapshot.root, VARN, "---\nname: Varn\nin: Kingdom of Aster\n---\n");
   });
 
+  it("creates a group, and moves sheets into it and back out", async () => {
+    const ARMY = "sheets/characters/Army.md";
+    await act(async () => {
+      await api.createSheet("characters", "Army", undefined, true);
+    });
+    expect(applyChanges).toHaveBeenLastCalledWith(
+      snapshot.root,
+      expect.objectContaining({ writes: [{ path: ARMY, text: "---\nname: Army\ngroup: true\n---\n", mustBeNew: true }] }),
+    );
+    expect(sheet(ARMY)?.group).toBe(true);
+
+    act(() => api.moveSheet(ELENA, ARMY));
+    expect(sheet(ELENA)?.parent).toBe("Army");
+    act(() => api.moveSheet(ELENA, null));
+    expect(sheet(ELENA)?.parent).toBe("");
+    expect(() => api.moveSheet(ARMY, ARMY)).toThrow("can’t be part of itself");
+  });
+
   it("refuses to create a sheet inside one that is gone or of another type", async () => {
     await act(async () => {
       await expect(api.createSheet("places", "Varn", "sheets/places/Gone.md")).rejects.toThrow("no longer in the project");

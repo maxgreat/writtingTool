@@ -1500,6 +1500,7 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
                 onChange={changeBinder}
                 onChapterDetails={api.updateChapterDetails}
                 onCreateSheet={api.createSheet}
+                onMoveSheet={api.moveSheet}
                 onSheetCreated={sheetCreated}
                 busy={api.switching}
                 onChapterCreated={chapterCreated}

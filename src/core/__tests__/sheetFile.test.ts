@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProject, parseSheet, type Project } from "../project";
-import { editSheetText, formFields, newSheetPath, newSheetText } from "../sheetFile";
+import { editSheetText, formFields, newSheetPath, newSheetText, templateFields } from "../sheetFile";
 
 const ELENA = `---
 name: Elena Voss
@@ -254,6 +254,17 @@ describe("formFields", () => {
       ["eyes", "grey"],
     ]);
   });
+
+  it("offers a group only its own fields, none of its template's", () => {
+    const army = parseSheet("sheets/characters/Army.md", "---\nname: Army\ngroup: true\nage: 300\nmotto: Onward\n---\n", []);
+    const characters = { folder: "characters", label: "Characters", fields: ["role", "age"] };
+    expect(formFields(army, characters)).toEqual([
+      ["age", "300"],
+      ["motto", "Onward"],
+    ]);
+    expect(templateFields(army, characters)).toEqual([]);
+    expect(templateFields(parseSheet("sheets/characters/x.md", "---\nname: X\n---\n", []), characters)).toEqual(["role", "age"]);
+  });
 });
 
 describe("the sheet a sheet is part of", () => {
@@ -290,5 +301,56 @@ describe("the sheet a sheet is part of", () => {
   it("starts a new sheet when given", () => {
     expect(newSheetText("Harbor Inn", "Lowmere")).toBe("---\nname: Harbor Inn\nin: Lowmere\n---\n");
     expect(newSheetText("Harbor Inn", " ")).toBe("---\nname: Harbor Inn\n---\n");
+  });
+});
+
+describe("groups", () => {
+  it("are read from `group: true` only, and it is not a field", () => {
+    const army = parseSheet("sheets/characters/Army.md", "---\nname: Army\ngroup: true\nrole: Host\n---\n", []);
+    expect(army.group).toBe(true);
+    expect(army.fields).toEqual([["role", "Host"]]);
+    expect(parseSheet("sheets/characters/Army.md", "---\nname: Army\ngroup: yes\n---\n", []).group).toBe(false);
+    expect(parseSheet("sheets/characters/Army.md", "---\nname: Army\n---\n", []).group).toBe(false);
+  });
+
+  it("say so when `group` holds something else, which is kept in the file but not shown", () => {
+    const problems: string[] = [];
+    const sheet = parseSheet("sheets/characters/Kell.md", "---\nname: Kell\ngroup: Night Watch\n---\n", problems);
+    expect(sheet.group).toBe(false);
+    expect(sheet.fields).toEqual([]);
+    expect(problems).toEqual([
+      "sheets/characters/Kell.md: group only marks a group (group: true), so its value isn’t shown. Give that field another name.",
+    ]);
+    const quiet: string[] = [];
+    parseSheet("sheets/characters/Kell.md", "---\nname: Kell\ngroup: false\n---\n", quiet);
+    parseSheet("sheets/characters/Kell.md", "---\nname: Kell\ngroup:\n---\n", quiet);
+    expect(quiet).toEqual([]);
+  });
+
+  it("start a new sheet as a group, after the name and `in`", () => {
+    expect(newSheetText("Army", "", true)).toBe("---\nname: Army\ngroup: true\n---\n");
+    expect(newSheetText("Guard", "Army", true)).toBe("---\nname: Guard\nin: Army\ngroup: true\n---\n");
+  });
+
+  it("are written and taken out, keeping the rest", () => {
+    const text = "---\nname: Army\n# Who\nrole: Host\n---\nNotes.\n";
+    const grouped = editSheetText(text, { group: true });
+    expect(grouped).toBe("---\nname: Army\ngroup: true\n# Who\nrole: Host\n---\nNotes.\n");
+    expect(editSheetText(grouped, { group: true })).toBe(grouped);
+    expect(editSheetText(grouped, { group: false })).toBe(text);
+    expect(editSheetText("---\nname: Army\ngroup: false # not yet\n---\n", { group: true })).toBe(
+      "---\nname: Army\ngroup: true # not yet\n---\n",
+    );
+  });
+
+  it("keep `group` when the form writes the fields", () => {
+    const text = "---\nname: Army\ngroup: true\nrole: Host\n---\n";
+    expect(editSheetText(text, { fields: [["group", "false"], ["role", "Guard"]] })).toBe(
+      "---\nname: Army\ngroup: true\nrole: Guard\n---\n",
+    );
+  });
+
+  it("refuse a file with two `group` entries", () => {
+    expect(() => editSheetText("---\nname: Army\ngroup: true\ngroup: false\n---\n", { group: false })).toThrow();
   });
 });

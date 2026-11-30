@@ -40,6 +40,12 @@ export interface Sheet {
    * Which sheet that is, see sheetTree.ts.
    */
   parent: string;
+  /**
+   * True for a group (`group: true`): a sheet made to hold others of its
+   * type, such as an army or a region. Any sheet can hold others; a group
+   * shows as a folder, even while it holds none.
+   */
+  group: boolean;
   /** Other typed fields from the YAML header, in file order. */
   fields: [string, string][];
   /** Free notes after the header, as Markdown. */
@@ -230,10 +236,11 @@ function parseAliases(value: unknown): Alias[] {
 }
 
 /**
- * Header keys that are not fields: the name, the other names and the sheet
- * it is part of (`in`) have their own place on a sheet.
+ * Header keys that are not fields: the name, the other names, the sheet it
+ * is part of (`in`) and whether it is a group (`group`) have their own place
+ * on a sheet.
  */
-export const RESERVED_KEYS = new Set(["name", "aliases", "in"]);
+export const RESERVED_KEYS = new Set(["name", "aliases", "in", "group"]);
 
 /** A header with nothing in it (no line, or only `~`): it is an empty list of fields. */
 export function isEmptyHeader(contents: Document["contents"]): boolean {
@@ -325,12 +332,18 @@ export function parseSheet(path: string, text: string, problems: string[]): Shee
   }
   const name = typeof data.name === "string" && data.name.trim() !== "" ? data.name.trim() : stem(path);
   const parent = typeof data.in === "string" || typeof data.in === "number" ? String(data.in).trim() : "";
+  // `group` only marks a group: a value such as `group: Night Watch` is kept
+  // in the file but never shown, so the writer is told to rename it.
+  if (data.group != null && typeof data.group !== "boolean") {
+    problems.push(`${path}: group only marks a group (group: true), so its value isn’t shown. Give that field another name.`);
+  }
   return {
     id: path,
     kind,
     name,
     aliases: parseAliases(data.aliases),
     parent,
+    group: data.group === true,
     fields,
     body: body.replace(/^\s+/u, ""),
     text,

@@ -25,13 +25,24 @@ export function sheetNoun(folder: string): string {
 }
 
 /**
- * The binder's action for a new sheet of a type: "New character". Types
- * without their own word name their group, so two of them in one menu
+ * The binder's add menu's action for a new sheet of a type: "New character".
+ * Types without their own word name their type, so two of them in one menu
  * don't both read "New sheet".
  */
 export function newSheetLabel(type: SheetType): string {
   const noun = sheetNoun(type.folder);
   return NOUNS.has(type.folder) ? `New ${noun}` : `New ${noun} in ${type.label}`;
+}
+
+/**
+ * A sheet type's add button in the binder, whose menu offers a sheet or a
+ * group (a sheet made to hold others): "New character or group". Types
+ * without their own word name their type, as newSheetLabel does: "New
+ * sheet or group in Creatures".
+ */
+export function newSheetOrGroupLabel(type: SheetType): string {
+  const noun = sheetNoun(type.folder);
+  return NOUNS.has(type.folder) ? `New ${noun} or group` : `New ${noun} or group in ${type.label}`;
 }
 
 /** A sheet's menu action for a sheet inside it: "New place in Aster", "New sheet in Kell" for types without their own word. */

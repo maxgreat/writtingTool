@@ -26,6 +26,8 @@ export interface SheetEdit {
   aliases?: Alias[];
   /** The name of the sheet it is part of, written as `in`; empty takes it out of any. */
   parent?: string;
+  /** Whether it is a group, written as `group: true`; false takes the line out. */
+  group?: boolean;
   /**
    * Every typed field the form shows, in order: a key left out is removed
    * from the header, and a field with an empty value is not written.
@@ -92,7 +94,13 @@ export function editSheetText(text: string, edit: SheetEdit): string {
   let head = header === null ? "" : text.slice(0, text.length - body.length);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
 
-  if (edit.name !== undefined || edit.aliases !== undefined || edit.parent !== undefined || edit.fields !== undefined) {
+  if (
+    edit.name !== undefined ||
+    edit.aliases !== undefined ||
+    edit.parent !== undefined ||
+    edit.group !== undefined ||
+    edit.fields !== undefined
+  ) {
     const doc = header === null ? new Document({}) : parseDocument(header);
     if (doc.errors.length > 0) throw new Error("This sheet's header could not be read. Fix it in the file first.");
     if (isEmptyHeader(doc.contents)) doc.contents = doc.createNode({});
@@ -123,6 +131,7 @@ export function editSheetText(text: string, edit: SheetEdit): string {
     }
 
     if (edit.parent !== undefined) setParent(doc, edit.parent.trim());
+    if (edit.group !== undefined) setGroup(doc, edit.group);
 
     if (edit.fields !== undefined) {
       const map = doc.contents;
@@ -199,8 +208,6 @@ export function editSheetText(text: string, edit: SheetEdit): string {
 function setParent(doc: Document, parent: string): void {
   const map = doc.contents;
   if (!isMap(map)) return;
-  // A key read from the file is a node; one this edit just set is plain text.
-  const keyOf = (pair: (typeof map.items)[number]): unknown => (isScalar(pair.key) ? pair.key.value : pair.key);
   const pairs = map.items.filter((pair) => keyOf(pair) === "in");
   if (pairs.length > 1) throw new Error("The file has more than one entry called in, so change it in the file.");
   const pair = pairs[0];
@@ -226,11 +233,51 @@ function setParent(doc: Document, parent: string): void {
   map.items.splice(after + 1, 0, doc.createPair("in", parent));
 }
 
-/** The text of a new sheet: its name, the sheet it is part of if any, and nothing else until the writer adds it. */
-export function newSheetText(name: string, parent = ""): string {
+/** A key read from the file is a node; one an edit just set is plain text. */
+function keyOf(pair: { key: unknown }): unknown {
+  return isScalar(pair.key) ? pair.key.value : pair.key;
+}
+
+/**
+ * Writes `group: true`, or takes it out. A new one goes after the name, the
+ * other names and `in`; one already there keeps its place and comment.
+ */
+function setGroup(doc: Document, group: boolean): void {
+  const map = doc.contents;
+  if (!isMap(map)) return;
+  const pairs = map.items.filter((pair) => keyOf(pair) === "group");
+  if (pairs.length > 1) throw new Error("The file has more than one entry called group, so change it in the file.");
+  const pair = pairs[0];
+  if (!group) {
+    if (pair) map.items.splice(map.items.indexOf(pair), 1);
+    return;
+  }
+  if (pair && isScalar(pair.value)) {
+    if (pair.value.value !== true) pair.value.value = true;
+    return;
+  }
+  if (pair) {
+    pair.value = doc.createNode(true);
+    return;
+  }
+  const after = map.items.reduce(
+    (last, item, index) => (["name", "aliases", "in"].includes(keyOf(item) as string) ? index : last),
+    -1,
+  );
+  map.items.splice(after + 1, 0, doc.createPair("group", true));
+}
+
+/**
+ * The text of a new sheet: its name, the sheet it is part of if any,
+ * `group: true` for a group, and nothing else until the writer adds it.
+ */
+export function newSheetText(name: string, parent = "", group = false): string {
   const trimmed = name.trim();
   if (trimmed === "") throw new Error("A sheet needs a name.");
-  return editSheetText("", parent.trim() === "" ? { name: trimmed } : { name: trimmed, parent });
+  const edit: SheetEdit = { name: trimmed };
+  if (parent.trim() !== "") edit.parent = parent;
+  if (group) edit.group = true;
+  return editSheetText("", edit);
 }
 
 /** Where a new sheet named `name` goes: sheets/<type>/<name>.md, numbered if the name is taken. */
@@ -243,12 +290,20 @@ export function newSheetPath(project: Project, kind: string, name: string): stri
   }
 }
 
-/** The fields the form shows: the sheet's own, then its type's template fields it doesn't have yet, empty. */
+/**
+ * The template fields of its type that a sheet's form offers. A group gets
+ * none: an army has no age, so it keeps only the fields it has.
+ */
+export function templateFields(sheet: Sheet, type: SheetType | undefined): string[] {
+  if (sheet.group) return [];
+  return (type?.fields ?? []).map((raw) => raw.trim()).filter((key) => key !== "" && !RESERVED_KEYS.has(key));
+}
+
+/** The fields the form shows: the sheet's own, then the template fields it doesn't have yet, empty. */
 export function formFields(sheet: Sheet, type: SheetType | undefined): [string, string][] {
   const fields: [string, string][] = sheet.fields.map(([k, v]) => [k, v]);
-  for (const raw of type?.fields ?? []) {
-    const key = raw.trim();
-    if (key !== "" && !RESERVED_KEYS.has(key) && !fields.some(([k]) => k === key)) fields.push([key, ""]);
+  for (const key of templateFields(sheet, type)) {
+    if (!fields.some(([k]) => k === key)) fields.push([key, ""]);
   }
   return fields;
 }

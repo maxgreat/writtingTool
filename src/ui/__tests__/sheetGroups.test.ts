@@ -25,6 +25,11 @@ const LOWMERE = "sheets/places/Lowmere.md";
 const KELL = "sheets/places/Kell.md";
 const COMPANY = "sheets/characters/The Grey Company.md";
 const MIRA = "sheets/characters/Mira Holt.md";
+/** Not in the test project unless a test adds it: a group with nothing in it yet. */
+const WATCH = "sheets/characters/The Watch.md";
+const WATCH_FILE = "---\nname: The Watch\ngroup: true\n---\n";
+/** The Grey Company made a group (`group: true`), with a field of its own. */
+const COMPANY_GROUP = "---\nname: The Grey Company\ngroup: true\nrole: Mercenaries\n---\n";
 
 const FILES: Record<string, string> = {
   [ASTER]: "---\nname: Aster\n---\nA country.\n",
@@ -167,6 +172,7 @@ describe("the binder's sheets", () => {
       }),
       onChapterDetails: vi.fn(),
       onCreateSheet: vi.fn(async (kind: string, name: string) => `sheets/${kind}/${name}.md`),
+      onMoveSheet: vi.fn<(id: string, into: string | null) => void>(),
       onSheetCreated: vi.fn<(id: string) => void>(),
       busy: false,
     };
@@ -333,6 +339,192 @@ describe("the binder's sheets", () => {
     expect(depthOf(item(WESTREACH).closest("li"))).toBe("0");
     expect(fold(WESTREACH)?.getAttribute("aria-label")).toBe("Places in Westreach");
   });
+
+  it("a group shows a folder before its name, and folds even while empty, saying so", async () => {
+    await render({ project: makeProject({ [COMPANY]: COMPANY_GROUP, [WATCH]: WATCH_FILE }) });
+    // The Grey Company holds Mira Holt; The Watch holds nothing yet. Both read as open folders.
+    expect(rowButton(COMPANY).querySelector("svg.lucide-folder-open")).not.toBeNull();
+    expect(rowButton(WATCH).querySelector("svg.lucide-folder-open")).not.toBeNull();
+    expect(fold(WATCH)?.getAttribute("aria-label")).toBe("Characters in The Watch");
+    expect(fold(WATCH)?.getAttribute("aria-expanded")).toBe("true");
+    const note = folded(WATCH).querySelector<HTMLElement>(".empty-note")!;
+    expect(note.textContent).toBe("No characters in this group.");
+    // One level in, where its first sheet's name would be.
+    expect(depthOf(note)).toBe("1");
+
+    await click(fold(WATCH));
+    expect(folded(WATCH).hidden).toBe(true);
+    expect(rowButton(WATCH).querySelector("svg.lucide-folder")).not.toBeNull();
+    expect(rowButton(WATCH).querySelector("svg.lucide-folder-open")).toBeNull();
+    // Its name still opens it.
+    await click(rowButton(WATCH));
+    expect(props.onOpenSheet).toHaveBeenCalledExactlyOnceWith(WATCH);
+
+    // A sheet with others inside that isn't a group keeps its plain row, and one with none has nothing to fold.
+    expect(rowButton(ASTER).querySelector("svg")).toBeNull();
+    expect(fold(ASTER)).not.toBeNull();
+    expect(fold(KELL)).toBeNull();
+  });
+
+  describe("dragged with a mouse or pen", () => {
+    /** Each place a sheet can be dropped on: sheets' rows, empty groups' notes and the types' rows. */
+    const ZONES = "[data-sheet-drop], [data-sheet-type]";
+    const ROW_HEIGHT = 30;
+    const mouse = { bubbles: true, cancelable: true, pointerType: "mouse", pointerId: 1, button: 0 };
+
+    /** jsdom has no layout: the drop places are laid out one under another, those in folded lists with no height. */
+    function layOut() {
+      [...container.querySelectorAll<HTMLElement>(ZONES)].forEach((el, at) => {
+        el.getBoundingClientRect = () =>
+          el.closest("[hidden]") ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, at * ROW_HEIGHT, 240, ROW_HEIGHT);
+      });
+    }
+
+    const middle = (el: HTMLElement) => {
+      const box = el.getBoundingClientRect();
+      return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    };
+    const typeRow = (folder: string) => container.querySelector<HTMLElement>(`[data-sheet-type="${folder}"]`)!;
+    const targets = () => [...container.querySelectorAll(".is-drop-target")];
+    const dragging = () => container.querySelector(".binder.is-dragging") !== null;
+
+    /** Presses on a sheet's name and moves the pointer over `over`, the button still held. */
+    async function dragOver(id: string, over: HTMLElement, pointerType = "mouse") {
+      layOut();
+      await act(async () => {
+        rowButton(id).dispatchEvent(new PointerEvent("pointerdown", { ...mouse, pointerType, ...middle(item(id)) }));
+        window.dispatchEvent(new PointerEvent("pointermove", { ...mouse, pointerType, ...middle(over) }));
+      });
+    }
+
+    /** Lets go where the pointer is, then waits out the click a drag swallows. */
+    async function release() {
+      await act(async () => {
+        window.dispatchEvent(new PointerEvent("pointerup", mouse));
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    }
+
+    it("goes inside the sheet it is dropped on, which opens to show it", async () => {
+      await render();
+      await click(fold(WESTREACH));
+      expect(folded(WESTREACH).hidden).toBe(true);
+
+      await dragOver(KELL, item(WESTREACH));
+      expect(dragging()).toBe(true);
+      expect(item(KELL).classList.contains("is-drag-source")).toBe(true);
+      expect(targets()).toEqual([item(WESTREACH)]);
+
+      await release();
+      expect(props.onMoveSheet).toHaveBeenCalledExactlyOnceWith(KELL, WESTREACH);
+      expect(dragging()).toBe(false);
+      expect(targets()).toEqual([]);
+      expect(fold(WESTREACH)?.getAttribute("aria-expanded")).toBe("true");
+      expect(props.onOpenSheet).not.toHaveBeenCalled();
+    });
+
+    it("goes back to the top of its type when dropped on the type's row", async () => {
+      await render();
+      await dragOver(LOWMERE, typeRow("places"));
+      expect(targets()).toEqual([typeRow("places")]);
+      await release();
+      expect(props.onMoveSheet).toHaveBeenCalledExactlyOnceWith(LOWMERE, null);
+    });
+
+    it("goes into an empty group when dropped on the note that says it is empty", async () => {
+      await render({ project: makeProject({ [WATCH]: WATCH_FILE }) });
+      await dragOver(MIRA, folded(WATCH).querySelector<HTMLElement>(".empty-note")!);
+      expect(targets()).toEqual([item(WATCH)]);
+      await release();
+      expect(props.onMoveSheet).toHaveBeenCalledExactlyOnceWith(MIRA, WATCH);
+    });
+
+    it("shows nothing, and does nothing, where it can't go", async () => {
+      await render();
+      const nowhere: [string, () => HTMLElement][] = [
+        // A sheet inside it, itself, and where it already is.
+        [ASTER, () => item(LOWMERE)],
+        [ASTER, () => item(ASTER)],
+        [WESTREACH, () => item(ASTER)],
+        [KELL, () => typeRow("places")],
+        // Another type's sheet or row.
+        [MIRA, () => item(KELL)],
+        [KELL, () => typeRow("characters")],
+      ];
+      for (const [id, over] of nowhere) {
+        await dragOver(id, over());
+        expect(dragging()).toBe(true);
+        expect(targets()).toEqual([]);
+        await release();
+      }
+
+      // Nor a sheet whose name another of its type has: its sheets' `in` couldn't say which.
+      await render({ project: makeProject({ "sheets/places/Kell 2.md": "---\nname: Kell\n---\n" }) });
+      await dragOver(WESTREACH, item(KELL));
+      expect(targets()).toEqual([]);
+      await release();
+      expect(props.onMoveSheet).not.toHaveBeenCalled();
+    });
+
+    it("is cancelled by Escape: nothing moves, and the click that ends it doesn't open the sheet", async () => {
+      await render();
+      await dragOver(KELL, item(ASTER));
+      expect(targets()).toEqual([item(ASTER)]);
+
+      await press(document.body, "Escape");
+      expect(dragging()).toBe(false);
+      expect(targets()).toEqual([]);
+      await act(async () => {
+        window.dispatchEvent(new PointerEvent("pointerup", mouse));
+        rowButton(KELL).click();
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(props.onMoveSheet).not.toHaveBeenCalled();
+      expect(props.onOpenSheet).not.toHaveBeenCalled();
+    });
+
+    it("says why by the dragged sheet's row when the move is refused", async () => {
+      vi.mocked(props.onMoveSheet).mockImplementationOnce(() => {
+        throw new Error("This sheet's header could not be read. Fix it in the file first.");
+      });
+      await render();
+      await dragOver(KELL, item(ASTER));
+      await release();
+      expect(props.onMoveSheet).toHaveBeenCalledExactlyOnceWith(KELL, ASTER);
+      expect(alertText()).toBe("This sheet's header could not be read. Fix it in the file first.");
+      expect(item(KELL).nextElementSibling?.textContent).toBe(alertText());
+    });
+
+    it("lands nowhere past the panel's edge, over a row scrolled out of view under it", async () => {
+      await render();
+      layOut();
+      const panel = container.querySelector<HTMLElement>(".binder")!;
+      panel.style.overflowY = "auto";
+      // The panel shows everything above Aster's row: Aster is scrolled out, under its bottom edge.
+      const shown = item(ASTER).getBoundingClientRect().top;
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, 240, shown);
+      await dragOver(KELL, item(ASTER));
+      expect(targets()).toEqual([]);
+
+      // Scrolled back into the panel, the same row takes the sheet.
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, 240, shown + ROW_HEIGHT);
+      await act(async () => {
+        window.dispatchEvent(new PointerEvent("pointermove", { ...mouse, ...middle(item(ASTER)), clientX: 121 }));
+      });
+      expect(targets()).toEqual([item(ASTER)]);
+      await release();
+      expect(props.onMoveSheet).toHaveBeenCalledExactlyOnceWith(KELL, ASTER);
+    });
+
+    it("doesn't start on touch, where the sheet's form has Part of", async () => {
+      await render();
+      await dragOver(KELL, item(ASTER), "touch");
+      expect(dragging()).toBe(false);
+      expect(targets()).toEqual([]);
+      await release();
+      expect(props.onMoveSheet).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /* The inspector -------------------------------------------------------------- */
@@ -351,11 +543,14 @@ const updateSheet = vi.fn((id: string, edit: SheetEdit) => {
   apply(withSheetText(latest, id, editSheetText(sheet.text, edit)));
 });
 
-/** As useProject's createSheet: the sheet joins the project, inside `parentId` if given, and its id comes back. */
-const createSheet = vi.fn(async (kind: string, name: string, parentId?: string) => {
+/**
+ * As useProject's createSheet: the sheet joins the project, inside
+ * `parentId` if given, a group with `group`, and its id comes back.
+ */
+const createSheet = vi.fn(async (kind: string, name: string, parentId?: string, group = false) => {
   const parent = parentId === undefined ? "" : latest.sheets.find((s) => s.id === parentId)!.name;
   const id = newSheetPath(latest, kind, name);
-  apply(withSheetText(latest, id, newSheetText(name, parent)));
+  apply(withSheetText(latest, id, newSheetText(name, parent, group)));
   return id;
 });
 
@@ -524,6 +719,34 @@ describe("a type's list in the inspector", () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
+  it("New group asks for its name at the top, Escape going back to it, and makes a group", async () => {
+    await show({ kind: "type", folder: "characters" });
+    expect(button("New character")).toBeDefined();
+    await click(button("New group"));
+    let input = labelled("Name of the new group")!;
+    expect(document.activeElement).toBe(input);
+    expect(input.placeholder).toBe("Group name");
+    // Both buttons make way for the name.
+    expect(button("New character")).toBeUndefined();
+    await press(input, "Escape");
+    expect(input.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button("New group"));
+
+    await click(button("New group"));
+    input = labelled("Name of the new group")!;
+    await type(input, "The Watch");
+    await press(input, "Enter");
+    expect(createSheet).toHaveBeenCalledExactlyOnceWith("characters", "The Watch", undefined, true);
+    expect(latest.sheets.find((s) => s.id === WATCH)?.group).toBe(true);
+    expect(view).toEqual({ kind: "sheet", id: WATCH, editing: true, created: true });
+  });
+
+  it("shows a group with a folder before its name, as the binder does", async () => {
+    await show({ kind: "type", folder: "characters" }, { [COMPANY]: COMPANY_GROUP });
+    expect(listRow("The Grey Company").querySelector("svg.lucide-folder")).not.toBeNull();
+    expect(listRow("Mira Holt").querySelector("svg")).toBeNull();
+  });
+
   it("says why under the row when the sheet's name is shared", async () => {
     await show({ kind: "type", folder: "places" }, { "sheets/places/Kell 2.md": "---\nname: Kell\n---\n" });
     const kell = listRow("Kell");
@@ -603,6 +826,25 @@ describe("Part of, in a sheet's form", () => {
 
     await show({ kind: "sheet", id: ASTER, editing: true }, { [ASTER]: "---\nname: Aster\nin: Lowmere\n---\n" });
     expect(selectedText()).toBe("Lowmere (circular)");
+  });
+});
+
+describe("a group's form", () => {
+  const labels = () => [...container.querySelectorAll(".fields--edit dt label")].map((l) => l.textContent);
+
+  it("keeps only the group's own fields: its type's template isn't offered", async () => {
+    await show({ kind: "sheet", id: COMPANY, editing: true }, { [COMPANY]: COMPANY_GROUP });
+    // An army has no age: only its own Role, which can be removed as any field of its own.
+    expect(labels()).toEqual(["Role"]);
+    expect(button("Remove Role")).toBeDefined();
+
+    await show({ kind: "sheet", id: WATCH, editing: true }, { [WATCH]: WATCH_FILE });
+    expect(labels()).toEqual([]);
+
+    // A character that isn't a group is offered the template.
+    await show({ kind: "sheet", id: MIRA, editing: true });
+    expect(labels()).toEqual(["Role", "Age"]);
+    expect(button("Remove Role")).toBeUndefined();
   });
 });
 
