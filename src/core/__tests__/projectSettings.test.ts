@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProject } from "../project";
-import { withLanguage } from "../projectSettings";
+import { withLanguage, withTitle } from "../projectSettings";
 
 const project = buildProject({
   root: "/p",
@@ -8,6 +8,30 @@ const project = buildProject({
   projectJson: JSON.stringify({ title: "T", language: "en-GB", custom: 1 }),
   files: [],
   skipped: [],
+});
+
+describe("the project's title", () => {
+  it("is written to project.json with its spaces tidied, keeping what else it holds", () => {
+    const write = withTitle(project, "  The   Night\tFerry ")!;
+    expect(write.project.title).toBe("The Night Ferry");
+    expect(JSON.parse(write.text)).toEqual({ title: "The Night Ferry", language: "en-GB", custom: 1 });
+  });
+
+  it("changes nothing when it is the same, and refuses an empty title", () => {
+    expect(withTitle(project, " T ")).toBeNull();
+    expect(() => withTitle(project, "  ")).toThrow("Give the project a title.");
+  });
+
+  it("is written when project.json has none, even if it matches the folder's name", () => {
+    const untitled = buildProject({ root: "/p", folderName: "P", projectJson: "{}", files: [], skipped: [] });
+    expect(untitled.title).toBe("P");
+    expect(JSON.parse(withTitle(untitled, "P")!.text)).toEqual({ title: "P" });
+  });
+
+  it("refuses to write a project.json that couldn't be read", () => {
+    const broken = buildProject({ root: "/p", folderName: "P", projectJson: "{oops", files: [], skipped: [] });
+    expect(() => withTitle(broken, "New")).toThrow();
+  });
 });
 
 describe("the project's language", () => {

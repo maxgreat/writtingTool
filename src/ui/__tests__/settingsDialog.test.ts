@@ -12,6 +12,8 @@ import { keptReplacements, SettingsDialog, type SettingsDialogProps } from "../S
 
 const onClose = vi.fn<() => void>();
 const onLanguageChange = vi.fn<(code: string) => void>();
+/** Renames the book as useProject does, its spaces tidied, and shows the dialog with the result. */
+const onTitleChange = vi.fn<(title: string) => void>();
 /** Applies the patch as useViewSettings does, and shows the dialog with the result. */
 const update = vi.fn<(patch: Partial<ViewSettings>) => void>();
 
@@ -28,6 +30,11 @@ beforeAll(() => {
 beforeEach(() => {
   onClose.mockReset();
   onLanguageChange.mockReset();
+  onTitleChange.mockReset();
+  onTitleChange.mockImplementation((title) => {
+    props = { ...props, title: title.replace(/\s+/gu, " ").trim() };
+    root.render(createElement(SettingsDialog, props));
+  });
   update.mockReset();
   update.mockImplementation((patch) => {
     props = { ...props, settings: sanitizeSettings({ ...props.settings, ...patch }) };
@@ -39,6 +46,8 @@ beforeEach(() => {
     isPhone: false,
     settings: DEFAULT_SETTINGS,
     update,
+    title: "The Night Ferry",
+    onTitleChange,
     language: "en-GB",
     onLanguageChange,
   };
@@ -154,11 +163,14 @@ describe("opening and closing", () => {
   it("Tab and Shift+Tab go round the dialog", () => {
     render();
     key({ key: "Tab" });
+    expect(document.activeElement).toBe(input("Title"));
+    key({ key: "Tab" });
     expect(document.activeElement).toBe(select("Language"));
+    key({ key: "Tab", shiftKey: true });
     key({ key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(buttonNamed("Done"));
     key({ key: "Tab" });
-    expect(document.activeElement).toBe(select("Language"));
+    expect(document.activeElement).toBe(input("Title"));
   });
 
   it("a click on the scrim closes it; a drag from inside the dialog doesn't", () => {
@@ -235,6 +247,163 @@ describe("theme", () => {
     expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
     click(options[2]);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the project's title", () => {
+  const TITLE_NOTE = "The project’s folder keeps its name.";
+  const title = () => input("Title")!;
+
+  it("comes first in the project's settings, typed as words, saying the folder keeps its name", () => {
+    render();
+    expect(title().value).toBe("The Night Ferry");
+    expect(title().compareDocumentPosition(select("Language")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById(title().getAttribute("aria-describedby")!)?.textContent).toBe(TITLE_NOTE);
+    // Capitalized, corrected and spell-checked, unlike an address or a key.
+    expect(title().getAttribute("autocapitalize")).toBe("sentences");
+    expect(title().getAttribute("autocorrect")).toBe("on");
+    expect(title().getAttribute("spellcheck")).toBe("true");
+    choose(select("Grammar server"), "own");
+    expect(input("Server address")!.getAttribute("autocapitalize")).toBe("none");
+    expect(input("Server address")!.getAttribute("spellcheck")).toBe("false");
+  });
+
+  it("renames the book once the field is left, or on Enter, showing the title as saved", () => {
+    render();
+    type(title(), "  The Last   Ferry ");
+    expect(onTitleChange).not.toHaveBeenCalled();
+    leave(title());
+    expect(onTitleChange).toHaveBeenCalledWith("The Last   Ferry");
+    expect(title().value).toBe("The Last Ferry");
+
+    type(title(), "Night Crossing");
+    const enter = key({ key: "Enter" }, title());
+    expect(enter.defaultPrevented).toBe(true);
+    expect(onTitleChange).toHaveBeenLastCalledWith("Night Crossing");
+    expect(document.activeElement).toBe(title());
+    // Left again without a change: nothing more.
+    leave(title());
+    expect(onTitleChange).toHaveBeenCalledTimes(2);
+    expect(alerts()).toEqual([]);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty title, keeping the saved one, and Done waits for a title", () => {
+    render();
+    type(title(), "   ");
+    leave(title());
+    expect(onTitleChange).not.toHaveBeenCalled();
+    expect(alerts()).toEqual(["Give the project a title."]);
+    expect(title().getAttribute("aria-invalid")).toBe("true");
+    expect(props.title).toBe("The Night Ferry");
+
+    click(buttonNamed("Done"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(title());
+    // The reason goes as soon as there is a title again; Done keeps it.
+    type(title(), "Night Crossing");
+    expect(alerts()).toEqual([]);
+    click(buttonNamed("Done"));
+    expect(onTitleChange).toHaveBeenCalledWith("Night Crossing");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape closes the dialog on an empty title, which keeps the saved one", () => {
+    render();
+    type(title(), "");
+    key({ key: "Escape" });
+    expect(onTitleChange).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Done waits for each field that can't be kept, not only the last one refused", () => {
+    render({ settings: { ...DEFAULT_SETTINGS, languageTool: { ...DEFAULT_SETTINGS.languageTool, mode: "own" } } });
+    type(title(), "");
+    leave(title());
+    const address = input("Server address")!;
+    type(address, "localhost:8081");
+    leave(address);
+    type(address, "http://localhost:8081");
+    leave(address);
+    expect(alerts()).toEqual(["Give the project a title."]);
+    click(buttonNamed("Done"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(title());
+  });
+
+  describe("when project.json can't be written", () => {
+    const reason = "project.json could not be read (Unexpected token). Fix or remove it, then open the project again.";
+    beforeEach(() => {
+      onTitleChange.mockImplementation(() => {
+        throw new Error(reason);
+      });
+    });
+
+    it("shows why, under the saved title, until the writer types again", () => {
+      render();
+      type(title(), "Night Crossing");
+      key({ key: "Enter" }, title());
+      expect(onTitleChange).toHaveBeenCalledWith("Night Crossing");
+      expect(alerts()).toEqual([reason]);
+      // Nothing typed here can mend it: the field goes back to the title the book has.
+      expect(title().value).toBe("The Night Ferry");
+      expect(title().getAttribute("aria-invalid")).toBe("true");
+      expect(title().getAttribute("aria-describedby")?.split(" ")).toContain(document.querySelector('[role="alert"]')!.id);
+      // Left: the reason stays in view, and as it was seen, Done closes.
+      leave(title());
+      expect(alerts()).toEqual([reason]);
+      click(buttonNamed("Done"));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onTitleChange).toHaveBeenCalledTimes(1);
+      // Typing again takes it away.
+      type(title(), "Night");
+      expect(alerts()).toEqual([]);
+    });
+
+    it.each([
+      ["Done", false],
+      ["Close", true],
+    ] as const)("%s pressed straight after typing stops once to show why, then closes", (button, isPhone) => {
+      render({ isPhone });
+      type(title(), "Night Crossing");
+      click(buttonNamed(button));
+      expect(onTitleChange).toHaveBeenCalledWith("Night Crossing");
+      expect(onClose).not.toHaveBeenCalled();
+      expect(alerts()).toEqual([reason]);
+      expect(document.activeElement).toBe(title());
+      expect(title().value).toBe("The Night Ferry");
+      // Not a trap: the next press closes, trying nothing more.
+      click(buttonNamed(button));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onTitleChange).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("shows a title changed elsewhere, unless the writer is typing one", () => {
+    render();
+    render({ title: "The Ferry at Night" });
+    expect(title().value).toBe("The Ferry at Night");
+    type(title(), "Night Crossing");
+    render({ title: "Another Title" });
+    expect(title().value).toBe("Night Crossing");
+    leave(title());
+    expect(onTitleChange).toHaveBeenCalledWith("Night Crossing");
+    expect(title().value).toBe("Night Crossing");
+    // Typing done: the next change made elsewhere shows again.
+    render({ title: "Another Title" });
+    expect(title().value).toBe("Another Title");
+  });
+
+  it("phones: the same field in the sheet", () => {
+    render({ isPhone: true });
+    type(title(), "Night Crossing");
+    key({ key: "Enter" }, title());
+    expect(onTitleChange).toHaveBeenCalledWith("Night Crossing");
+    type(title(), "");
+    click(buttonNamed("Close"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(alerts()).toEqual(["Give the project a title."]);
+    expect(document.activeElement).toBe(title());
   });
 });
 

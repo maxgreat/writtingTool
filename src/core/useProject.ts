@@ -9,7 +9,7 @@ import { editSheetText, newSheetPath, newSheetText, type SheetEdit } from "./she
 import { canHoldSheets, keepChildren, parentEdit } from "./sheetTree";
 import { withExportChoice, withExportPreset } from "./exportBook";
 import type { ExportFormat, ExportSettings } from "./exportSettings";
-import { withLanguage } from "./projectSettings";
+import { withLanguage, withTitle } from "./projectSettings";
 import { spellingKey, withWordAdded } from "./spelling";
 import { newProject, readRecentProjects, rememberRecentProject, type ProjectEntry } from "./projects";
 import { changedAnything, followMoves, withUnsaved, type SyncOutcome } from "./syncApply";
@@ -796,6 +796,14 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
   const setLanguage = useCallback((code: string) => changeJson((p) => withLanguage(p, code)), [changeJson]);
 
   /**
+   * Renames the book, saved in project.json like an edit; the binder and
+   * the Projects list show the new title. The folder keeps its name.
+   * Throws, changing nothing, for an empty title or when project.json
+   * could not be read.
+   */
+  const setTitle = useCallback((title: string) => changeJson((p) => withTitle(p, title)), [changeJson]);
+
+  /**
    * Saves export settings as the project's preset `name`, in project.json
    * like an edit. Throws, changing nothing, for an empty or built-in name,
    * or when project.json could not be read.
@@ -1051,6 +1059,7 @@ export function useProject({ autoSync = true }: ProjectOptions = {}) {
     markNotName,
     addToDictionary,
     setLanguage,
+    setTitle,
     saveExportPreset,
     rememberExport,
     changeBinder,

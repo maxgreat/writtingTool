@@ -34,6 +34,10 @@ export interface SettingsDialogProps {
   settings: ViewSettings;
   /** Validates and remembers on this device; applies at once. */
   update(patch: Partial<ViewSettings>): void;
+  /** The open project's title: the book's, as the binder shows it. */
+  title: string;
+  /** Renames the book in project.json (its folder keeps its name); throws with a reason (shown under the field) when it can't. */
+  onTitleChange(title: string): void;
   /** The open project's language (a code from LANGUAGES in src/core/projects.ts, or another one read from project.json). */
   language: string;
   /** Changes the project's language in project.json; throws with a reason (shown by the control) when it can't. */
@@ -113,26 +117,27 @@ export function typographyExample(language: string): string {
 }
 
 /**
- * The app's settings: the project's language, Dropbox where the build has
- * it, checking, typing and appearance. Every change applies at once, so
- * there is nothing to save: switches, choices and Remove take effect when
- * pressed, text fields when the writer leaves them or presses Enter.
+ * The app's settings: the project's title and language, Dropbox where the
+ * build has it, checking, typing and appearance. Every change applies at
+ * once, so there is nothing to save: switches, choices and Remove take
+ * effect when pressed, text fields when the writer leaves them or presses
+ * Enter.
  *
  * Desktop: a modal dialog over a scrim, in a portal. Focus starts on the
  * dialog, Tab stays inside, and focus goes back where it was once it
  * closes. Escape, Back and a click on the scrim close it, keeping what was
  * typed if it can be kept; Done also waits for a field whose text can't be
- * kept (a server address without http://), and says why. Phones: the same
- * content in a full-height sheet from the bottom, its close button acting
- * as Done.
+ * kept (an empty title, a server address without http://), and says why.
+ * Phones: the same content in a full-height sheet from the bottom, its
+ * close button acting as Done.
  */
 export function SettingsDialog(props: SettingsDialogProps): JSX.Element | null {
   const { open, onClose, isPhone } = props;
   const titleId = useId();
   const sheetId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  /** A field whose text can't be kept, such as a server address without http://. */
-  const blocked = useRef<HTMLInputElement | null>(null);
+  /** The fields whose text can't be kept, such as an empty title or a server address without http://. */
+  const blocked = useRef(new Set<HTMLInputElement>());
   /** Where focus was before the dialog opened. */
   const returnTo = useRef<Element | null>(null);
   /** A press that started on the scrim: only a click that also ends there closes the dialog. */
@@ -158,11 +163,12 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element | null {
     settle();
     onClose();
   };
-  /** Done, or the sheet's close button: stays open on a field whose text can't be kept. */
+  /** Done, or the sheet's close button: stays open on the first field whose text can't be kept. */
   const done = () => {
     settle();
-    const field = blocked.current;
-    if (field?.isConnected) {
+    const fields = box()?.querySelectorAll("input") ?? [];
+    const field = [...fields].find((input) => blocked.current.has(input));
+    if (field) {
       field.focus();
       return;
     }
@@ -303,11 +309,21 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element | null {
 }
 
 interface SectionsProps extends SettingsDialogProps {
-  blocked: RefObject<HTMLInputElement | null>;
+  blocked: RefObject<Set<HTMLInputElement>>;
 }
 
 /** The groups of settings, the same on desktop and phones; Dropbox only where the build has it. */
-function SettingsSections({ settings, update, language, onLanguageChange, openUrl, dropbox, blocked }: SectionsProps) {
+function SettingsSections({
+  settings,
+  update,
+  title,
+  onTitleChange,
+  language,
+  onLanguageChange,
+  openUrl,
+  dropbox,
+  blocked,
+}: SectionsProps) {
   const ids = useId();
   return (
     <>
@@ -316,6 +332,15 @@ function SettingsSections({ settings, update, language, onLanguageChange, openUr
           This project
         </h3>
         <div className="settings-items">
+          <TextField
+            label="Title"
+            value={title}
+            onCommit={onTitleChange}
+            required="Give the project a title."
+            blocked={blocked}
+            prose
+            note="The project’s folder keeps its name."
+          />
           <LanguageField language={language} onLanguageChange={onLanguageChange} />
         </div>
       </section>
@@ -498,16 +523,29 @@ function LanguageField({ language, onLanguageChange }: Pick<SettingsDialogProps,
 
 /**
  * A line of text kept when the writer leaves it or presses Enter, trimmed.
- * Text `check` refuses isn't kept: the reason shows under the field, which
- * says so to `blocked` until the text will do.
+ * Text `check` refuses, or no text when the field is `required`, isn't
+ * kept: the reason shows under the field, which says so to `blocked` until
+ * the text will do.
+ *
+ * When `onCommit` throws (project.json can't be read, say), nothing typed
+ * here can mend it: the field goes back to the saved value, and the reason
+ * shows under it until the writer types again. The field says so to
+ * `blocked` until it is next left, so a Done pressed straight after typing
+ * stops once, on the field, to show why; the next Done closes.
+ *
+ * Once kept, the field shows the value as saved (a title with its spaces
+ * tidied, say). A value changed elsewhere meanwhile (a sync) shows at once,
+ * unless the writer has typed since the field last showed one.
  */
 function TextField({
   label,
   value,
   onCommit,
   check,
+  required,
   blocked,
   note,
+  prose = false,
   type = "text",
   inputMode,
   placeholder,
@@ -516,8 +554,12 @@ function TextField({
   value: string;
   onCommit(value: string): void;
   check?: (text: string) => string | null;
-  blocked?: RefObject<HTMLInputElement | null>;
+  /** Why no text won't do; without it, an empty field is kept. */
+  required?: string;
+  blocked?: RefObject<Set<HTMLInputElement>>;
   note?: string;
+  /** Words, such as a title: capitalized, corrected and spell-checked as typed, unlike an address or a key. */
+  prose?: boolean;
   type?: "text" | "password" | "url";
   inputMode?: "text" | "email" | "url";
   placeholder?: string;
@@ -526,30 +568,58 @@ function TextField({
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
+  /** Whether `error` says why `onCommit` failed, rather than what is wrong with the text. */
+  const [failed, setFailed] = useState(false);
+  /** The value the draft last came from (null: take it again), and whether the writer has typed since. */
+  const [base, setBase] = useState<string | null>(value);
+  const [edited, setEdited] = useState(false);
+  if (!edited && value !== base) {
+    setBase(value);
+    setDraft(value);
+  }
 
   // Gone (another server chosen, grammar turned off): nothing waits for it.
   useEffect(() => {
     const node = input.current;
     return () => {
-      if (blocked?.current === node) blocked.current = null;
+      if (node) blocked?.current.delete(node);
     };
   }, [blocked]);
 
-  const problemOf = (text: string) => (text === "" ? null : (check?.(text) ?? null));
+  const problemOf = (text: string) => (text === "" ? (required ?? null) : (check?.(text) ?? null));
+  const block = (on: boolean) => {
+    const node = input.current;
+    if (!blocked || !node) return;
+    if (on) blocked.current.add(node);
+    else blocked.current.delete(node);
+  };
   const mark = (problem: string | null) => {
     setError(problem);
-    if (!blocked) return;
-    if (problem !== null) blocked.current = input.current;
-    else if (blocked.current === input.current) blocked.current = null;
+    setFailed(false);
+    block(problem !== null);
   };
 
   const commit = () => {
     const text = draft.trim();
     const problem = problemOf(text);
-    mark(problem);
-    if (problem !== null) return;
-    if (text !== draft) setDraft(text);
-    if (text !== value) onCommit(text);
+    if (problem === null && text === value) {
+      // Nothing to save. Why a save failed stays in view; Done, having stopped for it once, closes.
+      if (failed) block(false);
+      else mark(null);
+    } else {
+      mark(problem);
+      if (problem !== null) return;
+      try {
+        onCommit(text);
+      } catch (reason) {
+        setError(errorMessage(reason));
+        setFailed(true);
+        block(true);
+      }
+    }
+    // Back to the value as saved: the new one, or the old one if it couldn't be.
+    setEdited(false);
+    setBase(null);
   };
 
   return (
@@ -568,13 +638,14 @@ function TextField({
         aria-invalid={error !== null || undefined}
         aria-describedby={cx(note && `${id}-note`, error !== null && `${id}-error`) || undefined}
         autoComplete="off"
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
+        autoCapitalize={prose ? "sentences" : "none"}
+        autoCorrect={prose ? "on" : "off"}
+        spellCheck={prose}
         enterKeyHint="done"
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);
+          setEdited(true);
           // Once a reason shows, it goes as soon as the text will do.
           if (error !== null) mark(problemOf(next.trim()));
         }}
@@ -609,7 +680,7 @@ function GrammarServer({
   server: LanguageToolSettings;
   onChange(server: LanguageToolSettings): void;
   openUrl?: (url: string) => Promise<void>;
-  blocked: RefObject<HTMLInputElement | null>;
+  blocked: RefObject<Set<HTMLInputElement>>;
 }) {
   const id = useId();
   const set = (patch: Partial<LanguageToolSettings>) => onChange({ ...server, ...patch });

@@ -1689,6 +1689,8 @@ export function Workspace({ api, project, backend, settings, update, isPhone }: 
         isPhone={isPhone}
         settings={settings}
         update={update}
+        title={project.title}
+        onTitleChange={api.setTitle}
         language={project.language}
         onLanguageChange={api.setLanguage}
         openUrl={backend.openUrl}

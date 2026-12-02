@@ -77,7 +77,7 @@ const SCENES = [
     name: "desktop-settings",
     ...DESKTOP,
     colorScheme: "light",
-    // Settings, from the main menu: the project's language, then checking and typing, as they are at first.
+    // Settings, from the main menu: the project's title and language, then checking and typing, as they are at first.
     setup: (page) => openSettings(page),
   },
   {
